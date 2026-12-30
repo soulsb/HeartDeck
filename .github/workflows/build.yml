@@ -18,7 +18,8 @@ jobs:
             args: ""
             path: src-tauri/target/release/bundle/nsis/*.exe
           - name: macos-universal
-            os: macos-latest
+            # Intel runner: arm64 runners are often out of capacity. It still builds both architectures.
+            os: macos-26-intel
             args: --target universal-apple-darwin
             path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
     name: ${{ matrix.name }}
