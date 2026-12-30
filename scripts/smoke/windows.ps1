@@ -95,7 +95,7 @@ Hotkey
 $saved = (Get-Content (Join-Path $config 'settings.json') -Raw | ConvertFrom-Json).overlay
 Write-Host ($saved | ConvertTo-Json -Compress)
 Check (("" + $saved.position) -eq '240 300') 'the hotkey starts the edit mode, the overlay is dragged and remembered'
-Check (("" + $saved.size) -eq '360 150') 'the overlay is resized by its corner'
+Check ([int]$saved.size[0] -eq 360 -and [int]$saved.size[1] -eq 150) 'the overlay is resized by its corner'
 
 $heart = Invoke-RestMethod 'http://127.0.0.1:47800/api/heart'
 Write-Host ($heart | ConvertTo-Json -Compress)
