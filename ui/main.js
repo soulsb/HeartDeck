@@ -25,6 +25,7 @@ function openTab(id) {
     $(tab.getAttribute("aria-controls")).hidden = !chosen;
   }
   showStats(id === "stats");
+  previewHeart();
 }
 for (const [i, tab] of tabs.entries()) {
   tab.addEventListener("click", () => openTab(tab.getAttribute("aria-controls")));

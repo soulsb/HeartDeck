@@ -62,7 +62,8 @@ function LookEditor(box) {
             .filter(Boolean)
             .join(". ");
   };
-  this.show = (state) => stage.show(state);
+  // Nobody sees the other tabs, so nothing moves there.
+  this.show = (state) => stage.show(box.offsetParent && !document.hidden ? state : null);
   this.listThemes = () => {
     field("theme").replaceChildren(
       ...themes.map((theme) => new Option(`${localized(theme.name)}${theme.error ? " ⚠" : ""}`, theme.id)),
@@ -89,8 +90,11 @@ async function loadThemes() {
   if (views) onViews(views);
 }
 
+let lastHeart = { bpm: null };
 /** Without a sensor the preview shows a calm example instead of dashes. */
-function previewHeart(state) {
+function previewHeart(state = lastHeart) {
+  lastHeart = state;
   const example = { status: "connected", bpm: 78, zone: 1, percent: 42, battery: 80, device: "" };
   for (const editor of lookEditors) editor.show(state.bpm === null ? example : state);
 }
+document.addEventListener("visibilitychange", () => previewHeart());
