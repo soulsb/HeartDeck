@@ -12,7 +12,7 @@ use heartdeck_core::{
     ble::{radio::SystemRadio, Search},
     engine::Engine,
     server::{Server, ServerStatus},
-    settings::{Overlay, Settings, Source, Store, DEFAULT_SIZE, MIN_SIZE},
+    settings::{Overlay, Settings, Source, Store, DEFAULT_SIZE},
     state::HrState,
 };
 use serde::Serialize;
@@ -212,18 +212,19 @@ pub fn edit_overlay(handle: AppHandle, app: State<'_, App>, editing: bool) {
     app.set_editing(&handle, editing);
 }
 
-/// Top left corner in logical pixels.
+/// Follows the pointer until the button is released: moves the overlay or pulls its corner.
+#[cfg(target_os = "macos")]
 #[tauri::command]
-pub fn move_overlay(handle: AppHandle, app: State<'_, App>, x: f64, y: f64) {
+pub fn grab_overlay(handle: AppHandle, app: State<'_, App>, corner: bool) {
     if app.editing() {
-        overlay::move_to(&handle, (x, y));
+        overlay::follow_pointer(handle, corner);
     }
 }
 
 #[tauri::command]
 pub fn resize_overlay(handle: AppHandle, app: State<'_, App>, width: f64, height: f64) {
     if app.editing() {
-        overlay::resize(&handle, (width.max(MIN_SIZE.0), height.max(MIN_SIZE.1)));
+        overlay::resize(&handle, (width, height));
     }
 }
 

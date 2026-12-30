@@ -81,36 +81,20 @@ async function inWindow() {
   onHeart(now.heart);
   onApp(now);
 
+  const mac = navigator.platform.startsWith("Mac");
   document.body.addEventListener("pointerdown", (e) => {
-    if (!editing || e.button !== 0 || e.target.id === "grip") return;
-    const overlay = windows.getCurrentWindow();
-    if (navigator.platform.startsWith("Mac")) dragByHand(e, overlay);
-    else overlay.startDragging();
+    if (!editing || e.button !== 0) return;
+    const corner = e.target.id === "grip";
+    // On macOS the program follows the pointer itself, see `follow_pointer`.
+    if (mac) core.invoke("grab_overlay", { corner });
+    else if (!corner) windows.getCurrentWindow().startDragging();
   });
 
-  // macOS continues a system drag from the latest event of the program. By the time the request
-  // gets there, that may be some other event, and the window jumps.
-  async function dragByHand(down, overlay) {
-    const page = document.body;
-    page.setPointerCapture(down.pointerId);
-    const ended = new AbortController();
-    let start = null;
-    const move = (e) => {
-      if (!start) return;
-      core.invoke("move_overlay", { x: start.x + e.screenX - down.screenX, y: start.y + e.screenY - down.screenY });
-    };
-    page.addEventListener("pointermove", move, { signal: ended.signal });
-    for (const end of ["pointerup", "pointercancel"]) {
-      page.addEventListener(end, () => ended.abort(), { signal: ended.signal });
-    }
-    start = (await overlay.outerPosition()).toLogical(await overlay.scaleFactor());
-  }
-
-  // The system does not resize frameless windows the same way on Windows and macOS,
-  // so the corner is handled here.
+  // Frameless windows have no system resize that works the same everywhere.
   const grip = document.getElementById("grip");
   let from = null;
   grip.addEventListener("pointerdown", (e) => {
+    if (mac) return;
     grip.setPointerCapture(e.pointerId);
     from = { x: e.screenX, y: e.screenY, width: innerWidth, height: innerHeight };
   });

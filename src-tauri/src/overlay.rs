@@ -1,9 +1,9 @@
 //! The transparent window above the game.
 
-use heartdeck_core::settings::Overlay;
+use heartdeck_core::settings::{Overlay, MIN_SIZE};
 use tauri::{
-    utils::config::BackgroundThrottlingPolicy, AppHandle, LogicalPosition, LogicalSize, Manager,
-    PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    utils::config::BackgroundThrottlingPolicy, AppHandle, LogicalSize, Manager, PhysicalPosition,
+    WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
 const LABEL: &str = "overlay";
@@ -97,17 +97,17 @@ pub fn geometry(handle: &AppHandle) -> Option<((i32, i32), (f64, f64))> {
     Some(((position.x, position.y), (size.width, size.height)))
 }
 
-pub fn move_to(handle: &AppHandle, position: (f64, f64)) {
+pub fn resize(handle: &AppHandle, size: (f64, f64)) {
     if let Some(window) = window(handle) {
-        let _ = window.set_position(LogicalPosition::new(position.0, position.1));
+        let _ = window.set_size(LogicalSize::new(
+            size.0.max(MIN_SIZE.0),
+            size.1.max(MIN_SIZE.1),
+        ));
     }
 }
 
-pub fn resize(handle: &AppHandle, size: (f64, f64)) {
-    if let Some(window) = window(handle) {
-        let _ = window.set_size(LogicalSize::new(size.0, size.1));
-    }
-}
+#[cfg(target_os = "macos")]
+pub use macos::follow_pointer;
 
 /// Outside the edit mode every click goes to whatever is under the overlay.
 pub fn set_editing(handle: &AppHandle, editing: bool) {
@@ -139,7 +139,9 @@ pub fn set_visible(handle: &AppHandle, visible: bool) {
 /// A non-activating panel is.
 #[cfg(target_os = "macos")]
 mod macos {
-    use tauri::{AppHandle, WebviewWindow};
+    use std::{thread, time::Duration};
+
+    use tauri::{AppHandle, LogicalPosition, WebviewWindow};
     use tauri_nspanel::{
         tauri_panel, CollectionBehavior, ManagerExt, PanelLevel, StyleMask, WebviewWindowExt,
     };
@@ -170,6 +172,33 @@ mod macos {
         );
         panel.set_hides_on_deactivate(false);
         Ok(())
+    }
+
+    /// The page of a panel that is not the active window does not get reliable pointer moves,
+    /// and a system drag started from it jumps. The pointer itself is always right.
+    pub fn follow_pointer(handle: AppHandle, corner: bool) {
+        let Some((position, size)) = super::geometry(&handle) else {
+            return;
+        };
+        let Some(window) = super::window(&handle) else {
+            return;
+        };
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let origin = (f64::from(position.0) / scale, f64::from(position.1) / scale);
+        let start = NSEvent::mouseLocation();
+        thread::spawn(move || {
+            while NSEvent::pressedMouseButtons() & 1 != 0 {
+                let now = NSEvent::mouseLocation();
+                // The vertical axis of macOS points up.
+                let (dx, dy) = (now.x - start.x, start.y - now.y);
+                if corner {
+                    super::resize(&handle, (size.0 + dx, size.1 + dy));
+                } else {
+                    let _ = window.set_position(LogicalPosition::new(origin.0 + dx, origin.1 + dy));
+                }
+                thread::sleep(Duration::from_millis(8));
+            }
+        });
     }
 
     pub fn set_visible(handle: &AppHandle, visible: bool) {

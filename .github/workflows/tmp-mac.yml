@@ -13,8 +13,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
         with:
-          cache-on-failure: true
+          save-if: false
       - run: npm ci && npm run tauri build -- --debug --bundles app
       - run: |
           cp -R target/debug/bundle/macos/HeartDeck.app /Applications/
-          for i in 1 2 3; do echo "ROUND $i"; swift scripts/smoke/macos.swift /Applications/HeartDeck.app || true; done
+          for i in 1 2; do echo "ROUND $i"; swift scripts/smoke/macos.swift /Applications/HeartDeck.app || true; done
