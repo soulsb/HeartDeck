@@ -3,7 +3,7 @@
 :root {
   --heart: #ff3b52;
   --text: #fff;
-  --outline: rgb(0 0 0 / 0.75);
+  --outline: #10131a;
 }
 
 * { box-sizing: border-box; }
@@ -38,11 +38,25 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* An outline keeps the number readable on both snow and caves. */
+/* An outline keeps the number readable on both snow and caves. It is made of shadows because
+   `paint-order` for text is missing in the browser of older OBS versions. */
 #bpm {
   min-width: 1.7em;
-  -webkit-text-stroke: 0.09em var(--outline);
-  paint-order: stroke fill;
+}
+#bpm, #caption {
+  text-shadow:
+    0.050em 0.000em 0 var(--outline),
+    0.043em 0.025em 0 var(--outline),
+    0.025em 0.043em 0 var(--outline),
+    0.000em 0.050em 0 var(--outline),
+    -0.025em 0.043em 0 var(--outline),
+    -0.043em 0.025em 0 var(--outline),
+    -0.050em 0.000em 0 var(--outline),
+    -0.043em -0.025em 0 var(--outline),
+    -0.025em -0.043em 0 var(--outline),
+    -0.000em -0.050em 0 var(--outline),
+    0.025em -0.043em 0 var(--outline),
+    0.043em -0.025em 0 var(--outline);
 }
 
 #heart {
@@ -71,8 +85,6 @@ body.offline #pulse { visibility: hidden; }
   text-overflow: ellipsis;
   font-size: clamp(9px, 13vh, 18px);
   font-weight: 600;
-  -webkit-text-stroke: 3px var(--outline);
-  paint-order: stroke fill;
 }
 #caption:empty { display: none; }
 body:has(#caption:not(:empty)) #pulse { font-size: min(64vh, 30vw); margin-bottom: 14vh; }

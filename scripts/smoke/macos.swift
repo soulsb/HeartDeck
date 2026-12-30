@@ -3,7 +3,7 @@
 // Usage: swift macos.swift /Applications/HeartDeck.app
 import AppKit
 
-let overlay = CGRect(x: 200, y: 200, width: 300, height: 120)
+var overlay = CGRect(x: 200, y: 200, width: 300, height: 120)
 let appPath = CommandLine.arguments[1]
 var failures = 0
 var clicks = 0
@@ -93,13 +93,49 @@ window.makeKeyAndOrderFront(nil)
 wait(2)
 inspect("window")
 
-let center = CGPoint(x: overlay.midX, y: overlay.midY)
-for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-    CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: center, mouseButton: .left)?.post(tap: .cghidEventTap)
-    wait(0.3)
+func mouse(_ type: CGEventType, _ x: Double, _ y: Double) {
+    CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: CGPoint(x: x, y: y), mouseButton: .left)?
+        .post(tap: .cghidEventTap)
+    wait(0.1)
 }
+func drag(_ x: Double, _ y: Double, by dx: Double, _ dy: Double) {
+    mouse(.mouseMoved, x, y)
+    mouse(.leftMouseDown, x, y)
+    wait(0.4)
+    for step in 1...10 {
+        mouse(.leftMouseDragged, x + dx * Double(step) / 10, y + dy * Double(step) / 10)
+    }
+    mouse(.leftMouseUp, x + dx, y + dy)
+    wait(0.7)
+}
+func hotkey() {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: 4, keyDown: down)
+        event?.flags = [.maskControl, .maskAlternate]
+        event?.post(tap: .cghidEventTap)
+    }
+    wait(1.5)
+}
+
+mouse(.leftMouseDown, overlay.midX, overlay.midY)
+mouse(.leftMouseUp, overlay.midX, overlay.midY)
 wait(1)
 check(clicks > 0, "a click on the overlay reaches the game")
+
+clicks = 0
+hotkey()
+drag(260, 260, by: 40, 100)
+drag(535, 415, by: 60, 30)
+check(clicks == 0, "in the edit mode clicks stay in the overlay")
+hotkey()
+let saved = try! JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: config + "/settings.json"))) as! [String: Any]
+let place = saved["overlay"] as! [String: Any]
+let position = (place["position"] as! [Double]).map { $0 / Double(scale) }
+let size = place["size"] as! [Double]
+print("overlay after dragging: \(position) \(size)")
+check(position == [240, 300], "the hotkey starts the edit mode, the overlay is dragged and remembered")
+check(size == [360, 150], "the overlay is resized by its corner")
+overlay = CGRect(x: position[0], y: position[1], width: size[0], height: size[1])
 
 check(run("/bin/sh", ["-c", "curl -sf http://127.0.0.1:47800/api/heart | tee /dev/stderr | grep -q '\"bpm\":[1-9]'"]) == 0, "the local link gives the heart rate")
 

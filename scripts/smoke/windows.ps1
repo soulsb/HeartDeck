@@ -10,6 +10,7 @@ public static class Native {
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
 }
 '@
@@ -70,6 +71,31 @@ Check ([Native]::WindowFromPoint($point) -eq $game.Handle) 'the window under the
 [Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 Wait 1
 Check ($script:clicks -gt 0) 'a click on the overlay reaches the game'
+
+function Hotkey {
+  foreach ($key in 0x11, 0x12, 0x48) { [Native]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }
+  foreach ($key in 0x48, 0x12, 0x11) { [Native]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }
+  Wait 1.5
+}
+function Drag([int]$x, [int]$y, [int]$dx, [int]$dy) {
+  [Native]::SetCursorPos($x, $y) | Out-Null; Wait 0.3
+  [Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Wait 0.5
+  foreach ($step in 1..10) {
+    [Native]::SetCursorPos($x + $dx * $step / 10, $y + $dy * $step / 10) | Out-Null; Wait 0.05
+  }
+  Wait 0.3
+  [Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Wait 0.7
+}
+$script:clicks = 0
+Hotkey
+Drag 260 260 40 100
+Drag 535 415 60 30
+Check ($script:clicks -eq 0) 'in the edit mode clicks stay in the overlay'
+Hotkey
+$saved = (Get-Content (Join-Path $config 'settings.json') -Raw | ConvertFrom-Json).overlay
+Write-Host ($saved | ConvertTo-Json -Compress)
+Check (("" + $saved.position) -eq '240 300') 'the hotkey starts the edit mode, the overlay is dragged and remembered'
+Check (("" + $saved.size) -eq '360 150') 'the overlay is resized by its corner'
 
 $heart = Invoke-RestMethod 'http://127.0.0.1:47800/api/heart'
 Write-Host ($heart | ConvertTo-Json -Compress)

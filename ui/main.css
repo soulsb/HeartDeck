@@ -1,12 +1,23 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f5f5f7, #17181c);
-  --card: light-dark(#fff, #212329);
-  --line: light-dark(#dcdde2, #363942);
-  --text: light-dark(#1b1c20, #ececf0);
-  --quiet: light-dark(#62656f, #a0a4b0);
-  --accent: light-dark(#d81f3a, #ff5266);
-  --on-accent: light-dark(#fff, #1b0a0d);
+  --bg: #f5f5f7;
+  --card: #fff;
+  --line: #dcdde2;
+  --text: #1b1c20;
+  --quiet: #62656f;
+  --accent: #d81f3a;
+  --on-accent: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17181c;
+    --card: #212329;
+    --line: #363942;
+    --text: #ececf0;
+    --quiet: #a0a4b0;
+    --accent: #ff5266;
+    --on-accent: #1b0a0d;
+  }
 }
 
 * { box-sizing: border-box; }
