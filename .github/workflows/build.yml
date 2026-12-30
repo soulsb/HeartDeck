@@ -41,8 +41,8 @@ jobs:
           - name: macos-universal
             # The Intel runner builds both architectures.
             os: macos-26-intel
-            args: --target universal-apple-darwin
-            path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            args: --target universal-apple-darwin --bundles app
+            path: target/*.dmg
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -59,6 +59,16 @@ jobs:
           cache-on-failure: true
       - run: npm ci
       - run: npm run tauri build -- ${{ matrix.args }}
+      # Tauri's own script writes to a mounted image and then cannot always eject it here
+      # ("Resource busy"), so the image is made from a finished folder.
+      - if: runner.os == 'macOS'
+        run: |
+          mkdir target/dmg
+          cp -R target/universal-apple-darwin/release/bundle/macos/HeartDeck.app target/dmg/
+          ln -s /Applications target/dmg/Applications
+          version=$(node -p "JSON.parse(require('child_process').execSync('cargo metadata --no-deps --format-version 1')).packages[0].version")
+          hdiutil create -volname HeartDeck -srcfolder target/dmg -format UDZO "target/HeartDeck_${version}_universal.dmg"
+          rm -r target/dmg
       - uses: actions/upload-artifact@v7
         with:
           name: heartdeck-${{ matrix.name }}
@@ -74,6 +84,6 @@ jobs:
       - name: Smoke test the installed app
         if: runner.os == 'macOS'
         run: |
-          hdiutil attach target/universal-apple-darwin/release/bundle/dmg/*.dmg -mountpoint /tmp/heartdeck-dmg -nobrowse
+          hdiutil attach target/*.dmg -mountpoint /tmp/heartdeck-dmg -nobrowse
           cp -R /tmp/heartdeck-dmg/HeartDeck.app /Applications/
           swift scripts/smoke/macos.swift /Applications/HeartDeck.app
