@@ -63,13 +63,18 @@ foreach ($launch in 1..5) {
   $limit = if ($launch -eq 1) { 60 } else { 15 }
   do {
     Wait 0.5
-    $game.Activate()
+    # The settings window opens in front; this puts the game back over it.
+    $game.TopMost = $true; $game.TopMost = $false
     Look
   } until (($white -gt 50 -and $red -gt 50) -or $clock.Elapsed.TotalSeconds -gt $limit)
   Check ($clock.Elapsed.TotalSeconds -le $limit) "launch ${launch}: the pulse is on screen after $([int]$clock.Elapsed.TotalSeconds) s"
   Check (-not $process.HasExited) 'the app is running'
   if ($launch -lt 5) { Stop-Process -Id $process.Id; $process.WaitForExit(); Wait 1 }
 }
+Wait 3
+$game.TopMost = $true; $game.TopMost = $false
+Wait 0.5
+Look
 $stream = New-Object System.IO.MemoryStream
 $bitmap.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
 Write-Host "green $green, white $white, red $red of $total"
