@@ -67,6 +67,7 @@ pub struct Snapshot {
     autostart: bool,
     close_to_tray: bool,
     onboarded: bool,
+    check_updates: bool,
     heart: HrState,
     search: Search,
     server: ServerStatus,
@@ -222,6 +223,7 @@ impl App {
             autostart: self.autostart.load(Ordering::Relaxed),
             close_to_tray: settings.close_to_tray,
             onboarded: settings.onboarded,
+            check_updates: settings.check_updates,
             heart: engine.subscribe().borrow().clone(),
             search: engine.subscribe_search().borrow().clone(),
             server: self.subscribe_server().borrow().clone(),
@@ -513,6 +515,30 @@ pub fn set_autostart(handle: AppHandle, app: State<'_, App>, on: bool) -> Result
         log::warn!("autostart was not changed: {e}");
         e.to_string()
     })
+}
+
+/// Pages the interface can open. A page cannot ask for an address of its own.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Link {
+    Release,
+    Problem,
+    Themes,
+}
+
+#[tauri::command]
+pub fn open_link(link: Link) {
+    let page = match link {
+        Link::Release => "releases/latest",
+        Link::Problem => "issues/new/choose",
+        Link::Themes => "blob/main/docs/themes.md",
+    };
+    open_with_system(format!("{}/{page}", env!("CARGO_PKG_REPOSITORY")));
+}
+
+#[tauri::command]
+pub fn set_check_updates(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.update(&handle, |s| s.check_updates = on);
 }
 
 /// Errors of the pages end up in the same log as errors of the program.

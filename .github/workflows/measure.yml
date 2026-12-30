@@ -1,0 +1,39 @@
+# An hour of the packaged app on both systems. The numbers go to the README by hand.
+name: measure
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/measure.yml, scripts/measure.py]
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            program: target/release/heartdeck.exe
+          - os: macos-26-intel
+            program: target/release/bundle/macos/HeartDeck.app/Contents/MacOS/heartdeck
+    name: measure-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install psutil
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: npm run tauri build -- ${{ runner.os == 'macOS' && '--bundles app' || '--no-bundle' }}
+      - if: runner.os == 'Windows'
+        run: python scripts/measure.py ${{ matrix.program }} 60
+      # Memory of other processes is only visible to the administrator here.
+      - if: runner.os == 'macOS'
+        run: sudo "$(which python)" scripts/measure.py ${{ matrix.program }} 60

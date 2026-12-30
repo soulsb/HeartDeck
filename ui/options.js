@@ -24,6 +24,8 @@ function onOptions(app) {
   $("language").value = app.language_chosen ?? "";
   $("autostart").checked = app.autostart;
   $("close-to-tray").checked = app.close_to_tray;
+  $("check-updates").checked = app.check_updates;
+  checkUpdates();
   $("exclusive").hidden = !app.exclusive_game;
   $("hotkey").textContent = showKeys(app.hotkeys.edit);
   $("hotkey-hint").hidden = !app.hotkeys.edit || Boolean(app.hotkey_errors.edit);
@@ -44,6 +46,10 @@ $("record").addEventListener("change", (e) => invoke("set_recording", { on: e.ta
 $("language").addEventListener("change", (e) => invoke("set_language", { language: e.target.value || null }));
 $("autostart").addEventListener("change", (e) => invoke("set_autostart", { on: e.target.checked }));
 $("close-to-tray").addEventListener("change", (e) => invoke("set_close_to_tray", { on: e.target.checked }));
+$("check-updates").addEventListener("change", (e) => invoke("set_check_updates", { on: e.target.checked }));
+for (const button of document.querySelectorAll("[data-link]")) {
+  button.addEventListener("click", () => invoke("open_link", { link: button.dataset.link }));
+}
 $("save-log").addEventListener("click", async () => {
   try {
     if (await invoke("save_log")) $("log-note").textContent = t("options.log_saved");
@@ -51,6 +57,35 @@ $("save-log").addEventListener("click", async () => {
     $("log-note").textContent = `${t("stats.failed")} ${error}`;
   }
 });
+
+const DAY = 24 * 60 * 60 * 1000;
+/** Is `a` a later version than `b`? Both look like "1.2.3". */
+function newer(a, b) {
+  const [x, y] = [a, b].map((version) => version.split(".").map(Number));
+  const i = x.findIndex((n, i) => n !== (y[i] ?? 0));
+  return i >= 0 && x[i] > (y[i] ?? 0);
+}
+/** Asks at most once a day; between the questions the last answer is used. */
+async function checkUpdates() {
+  const show = () => {
+    const latest = localStorage.getItem("latest");
+    $("update").hidden = !app.check_updates || !latest || !newer(latest, app.version);
+    $("update-text").textContent = t("update.ready").replace("{v}", latest);
+  };
+  show();
+  if (!app.check_updates || Date.now() - Number(localStorage.getItem("asked")) < DAY) return;
+  localStorage.setItem("asked", Date.now());
+  try {
+    const answer = await fetch("https://api.github.com/repos/soulsb/HeartDeck/releases/latest");
+    const version = answer.ok ? (await answer.json()).tag_name?.replace(/^v/, "") : null;
+    if (/^\d+(\.\d+)*$/.test(version ?? "")) localStorage.setItem("latest", version);
+  } catch {
+    // No internet is not a problem: the question is repeated tomorrow.
+  }
+  show();
+}
+// The program may run for weeks.
+setInterval(() => app && checkUpdates(), DAY / 24);
 
 /** "Control+Alt+KeyH" → "Ctrl + Alt + H" */
 function showKeys(keys) {

@@ -147,6 +147,31 @@ overlay = CGRect(x: position[0], y: position[1], width: size[0], height: size[1]
 
 check(run("/bin/sh", ["-c", "curl -sf http://127.0.0.1:47800/api/heart | tee /dev/stderr | grep -q '\"bpm\":[1-9]'"]) == 0, "the local link gives the heart rate")
 
+func settingsWindowIsOpen() -> Bool {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+    return list.contains {
+        $0[kCGWindowOwnerName as String] as? String == "HeartDeck"
+            && ($0[kCGWindowBounds as String] as! [String: Double])["Height"]! > 400
+    }
+}
+check(settingsWindowIsOpen(), "the settings window is open")
+run("/usr/bin/open", [appPath])
+wait(2)
+for down in [true, false] {
+    let event = CGEvent(keyboardEventSource: nil, virtualKey: 13, keyDown: down)
+    event?.flags = .maskCommand
+    event?.post(tap: .cghidEventTap)
+}
+wait(2)
+check(!settingsWindowIsOpen(), "the settings window closes")
+check(run("/bin/sh", ["-c", "curl -sf http://127.0.0.1:47800/api/heart"]) == 0, "without the settings window the app keeps running")
+run("/usr/bin/open", [appPath])
+wait(2)
+check(settingsWindowIsOpen(), "the settings window opens again")
+app.activate(ignoringOtherApps: true)
+window.makeKeyAndOrderFront(nil)
+wait(1)
+
 window.toggleFullScreen(nil)
 wait(5)
 check(window.styleMask.contains(.fullScreen), "the game is in its own full screen space")

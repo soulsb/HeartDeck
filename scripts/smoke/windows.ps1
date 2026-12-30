@@ -9,6 +9,9 @@ using System; using System.Runtime.InteropServices;
 public static class Native {
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
@@ -118,6 +121,15 @@ $heart = Invoke-RestMethod 'http://127.0.0.1:47800/api/heart'
 Write-Host ($heart | ConvertTo-Json -Compress)
 Check ($heart.bpm -gt 0) 'the local link gives the heart rate'
 
+$main = [Native]::FindWindow([NullString]::Value, 'HeartDeck')
+Check ([Native]::IsWindowVisible($main)) 'the settings window is open'
+[Native]::PostMessage($main, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+Wait 2
+Check (-not [Native]::IsWindowVisible($main) -and -not $process.HasExited) 'closing the settings window leaves the app in the tray'
+Start-Process $Exe -Wait
+Wait 2
+Check ([Native]::IsWindowVisible($main)) 'a second start opens the settings window again'
+
 # There is no Bluetooth here, but asking for it must not break anything.
 Stop-Process -Id $process.Id; $process.WaitForExit(); Wait 1
 '{"source":{"kind":"bluetooth","id":"none","name":"Smoke test"}}' |
@@ -126,6 +138,10 @@ $process = Start-Process $Exe -PassThru
 Wait 8
 $status = (Invoke-RestMethod 'http://127.0.0.1:47800/api/heart').status
 Check ($status -eq 'no_adapter') "without an adapter the state is no_adapter (got $status)"
+
+$log = Get-Content (Join-Path $config 'heartdeck.log') -Raw
+Write-Host $log
+Check ($log -match 'INFO' -and $log -notmatch 'Smoke test|bpm') 'the log is written and has no sensor name in it'
 
 $game.Close()
 if (-not $process.HasExited) { Stop-Process -Id $process.Id }

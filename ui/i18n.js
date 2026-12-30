@@ -3,6 +3,7 @@
 // The system language decides until the user picks one in the settings.
 const TEXT = {
   ru: {
+    update: { ready: "Вышла версия {v}.", open: "Открыть страницу загрузки" },
     guide: {
       step: "Шаг {n} из 3",
       back: "Назад",
@@ -58,6 +59,8 @@ const TEXT = {
       autostart: "Запускать вместе с системой, без окна настроек",
       tray: "При закрытии окна продолжать работать в трее, рядом с часами",
       menu_bar: "При закрытии окна продолжать работать в строке меню",
+      problem: "Сообщить об ошибке",
+      updates: "Сообщать о новых версиях (один запрос к GitHub в день, без данных о тебе)",
       hotkeys: "Горячие клавиши",
       hotkeys_note: "Работают и в игре.",
       edit: "Передвинуть окно и закончить",
@@ -98,6 +101,7 @@ const TEXT = {
       defaults: "Сбросить цвета и размер",
       create: "Создать свою тему",
       folder: "Папка с темами",
+      docs: "Как сделать тему",
       reload: "Обновить темы",
       author: "Автор:",
       broken: "Тема не читается, вместо неё показано сердце.",
@@ -160,6 +164,7 @@ const TEXT = {
     drag: "Тащи, угол тяни",
   },
   en: {
+    update: { ready: "Version {v} is out.", open: "Open the download page" },
     guide: {
       step: "Step {n} of 3",
       back: "Back",
@@ -215,6 +220,8 @@ const TEXT = {
       autostart: "Start together with the system, without the settings window",
       tray: "Keep running in the tray when the window is closed",
       menu_bar: "Keep running in the menu bar when the window is closed",
+      problem: "Report a problem",
+      updates: "Tell about new versions (one request to GitHub a day, with no data about you)",
       hotkeys: "Hotkeys",
       hotkeys_note: "They work inside games too.",
       edit: "Move the overlay and finish",
@@ -255,6 +262,7 @@ const TEXT = {
       defaults: "Reset colors and size",
       create: "Create your own theme",
       folder: "Themes folder",
+      docs: "How to make a theme",
       reload: "Refresh themes",
       author: "By",
       broken: "The theme cannot be read, the heart is shown instead.",

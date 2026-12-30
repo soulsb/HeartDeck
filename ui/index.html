@@ -16,6 +16,11 @@
       </div>
     </header>
 
+    <div id="update" class="notice row" role="status" hidden>
+      <span id="update-text"></span>
+      <button data-link="release" data-t="update.open"></button>
+    </div>
+
     <div id="guide" hidden>
       <p class="quiet" id="guide-step"></p>
       <h1 id="guide-title"></h1>
@@ -120,6 +125,7 @@
         </div>
         <label class="check"><input type="checkbox" id="autostart" /> <span data-t="options.autostart"></span></label>
         <label class="check"><input type="checkbox" id="close-to-tray" /> <span id="close-to-tray-text"></span></label>
+        <label class="check"><input type="checkbox" id="check-updates" /> <span data-t="options.updates"></span></label>
 
         <h2 data-t="options.hotkeys"></h2>
         <p class="quiet" data-t="options.hotkeys_note"></p>
@@ -144,6 +150,9 @@
         <div class="row">
           <button id="save-log" data-t="options.save_log"></button>
           <button id="guide-again" data-t="options.guide"></button>
+        </div>
+        <div class="row">
+          <button data-link="problem" data-t="options.problem"></button>
         </div>
         <p id="log-note" class="quiet" role="status" data-t="options.log_note"></p>
       </section>
@@ -171,6 +180,7 @@
         <button class="create" data-t="look.create"></button>
         <button class="folder" data-t="look.folder"></button>
         <button class="reload" data-t="look.reload"></button>
+        <button data-link="themes" data-t="look.docs"></button>
       </div>
     </template>
     <datalist id="fonts">

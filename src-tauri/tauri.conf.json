@@ -10,7 +10,7 @@
     "windows": [
       { "title": "HeartDeck", "width": 560, "height": 780, "minWidth": 400, "minHeight": 480, "visible": false }
     ],
-    "security": { "csp": "default-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
+    "security": { "csp": "default-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost https://api.github.com" }
   },
   "bundle": {
     "active": true,

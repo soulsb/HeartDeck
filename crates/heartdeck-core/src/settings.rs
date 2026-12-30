@@ -41,6 +41,8 @@ pub struct Settings {
     pub close_to_tray: bool,
     /// The first-run guide was finished or skipped.
     pub onboarded: bool,
+    /// Ask GitHub about new versions. The only request HeartDeck makes to the internet.
+    pub check_updates: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,6 +84,7 @@ impl Default for Settings {
             language: None,
             close_to_tray: true,
             onboarded: false,
+            check_updates: true,
         }
     }
 }

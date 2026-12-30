@@ -105,6 +105,8 @@ fn main() {
             app::set_close_to_tray,
             app::set_onboarded,
             app::set_autostart,
+            app::set_check_updates,
+            app::open_link,
             app::log_error,
             app::save_log,
         ])
