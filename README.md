@@ -52,7 +52,16 @@ Sensors that only have ANT+ do not work yet. Some watches send their heart rate 
 
 HeartDeck has no server. The sensor, settings and history stay on your computer, and the page for OBS opens only on it. The only request to the internet asks GitHub once a day whether there is a new version. You can turn it off in the settings.
 
-<!-- measurements -->
+## How much it takes
+
+One hour with the overlay shown and the settings window closed, all web view processes included, measured by [scripts/measure.py](scripts/measure.py) on GitHub's virtual machines (4 cores, no graphics card):
+
+| | Memory, average | Highest | Processor, average |
+| --- | --- | --- | --- |
+| Windows Server 2025 | 80 MB | 141 MB | 0.1% (0.3% of one core) |
+| macOS 26, Intel | 75 MB | 99 MB | 1.4% (5.4% of one core) |
+
+An ordinary computer with a graphics card will show other numbers.
 
 ## HeartDeck is not a medical device
 
