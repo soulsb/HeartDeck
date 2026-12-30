@@ -23,7 +23,7 @@ pub enum Source {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub source: Option<Source>,
@@ -32,6 +32,21 @@ pub struct Settings {
     pub port: Option<u16>,
     pub looks: Looks,
     pub max_hr: MaxHr,
+    /// Whether sessions are written to the history.
+    pub record: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            source: None,
+            overlay: Overlay::default(),
+            port: None,
+            looks: Looks::default(),
+            max_hr: MaxHr::default(),
+            record: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

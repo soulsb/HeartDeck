@@ -14,13 +14,16 @@ use heartdeck_core::{
     ble::{radio::SystemRadio, Search},
     engine::Engine,
     server::{Server, ServerStatus},
+    session::{self, Recorder, SessionDetails, SessionInfo},
     settings::{Overlay, Settings, Source, Store, DEFAULT_SIZE},
     state::HrState,
     themes::{Look, ThemeInfo, Themes, View, Views},
+    zones::MaxHr,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_dialog::DialogExt;
 use tokio::sync::watch;
 
 use crate::overlay;
@@ -29,6 +32,7 @@ pub struct App {
     store: Mutex<Store>,
     engine: Mutex<Engine>,
     server: Mutex<Server>,
+    recorder: Mutex<Recorder>,
     themes: Themes,
     views: watch::Sender<Views>,
     obs_view: watch::Sender<View>,
@@ -48,6 +52,10 @@ pub struct Snapshot {
     search: Search,
     server: ServerStatus,
     views: Views,
+    max_hr: MaxHr,
+    /// The maximum that follows from `max_hr`.
+    max_bpm: u16,
+    record: bool,
 }
 
 impl App {
@@ -55,15 +63,19 @@ impl App {
         let store = Store::open(config_dir);
         let themes = Themes::new(config_dir.join("themes"));
         let views = themes.views(&store.get().looks);
+        let recorder = Recorder::new(config_dir.join("sessions"), store.get().record);
+        let engine = Engine::new(
+            tauri::async_runtime::handle().inner().clone(),
+            Arc::new(SystemRadio::default()),
+        );
+        engine.set_max_hr(store.get().max_hr.bpm());
         Self {
             store: Mutex::new(store),
             themes,
             obs_view: watch::Sender::new(views.obs.clone()),
             views: watch::Sender::new(views),
-            engine: Mutex::new(Engine::new(
-                tauri::async_runtime::handle().inner().clone(),
-                Arc::new(SystemRadio::default()),
-            )),
+            engine: Mutex::new(engine),
+            recorder: Mutex::new(recorder),
             server: Mutex::new(Server::default()),
             editing: AtomicBool::new(false),
             hotkey_failed: AtomicBool::new(false),
@@ -76,6 +88,20 @@ impl App {
 
     pub fn engine(&self) -> MutexGuard<'_, Engine> {
         self.engine.lock().unwrap()
+    }
+
+    pub fn recorder(&self) -> MutexGuard<'_, Recorder> {
+        self.recorder.lock().unwrap()
+    }
+
+    pub fn record(&self, state: &HrState) {
+        if let Err(error) = self.recorder().feed(state) {
+            eprintln!("the session is not recorded: {error}");
+        }
+    }
+
+    fn max_bpm(&self) -> u16 {
+        self.settings().max_hr.bpm()
     }
 
     pub fn editing(&self) -> bool {
@@ -146,6 +172,9 @@ impl App {
             search: engine.subscribe_search().borrow().clone(),
             server: self.subscribe_server().borrow().clone(),
             views: self.views.borrow().clone(),
+            max_hr: settings.max_hr,
+            max_bpm: settings.max_hr.bpm(),
+            record: settings.record,
         }
     }
 
@@ -321,4 +350,75 @@ pub fn reset_overlay(handle: AppHandle, app: State<'_, App>) {
     );
     overlay::set_visible(&handle, true);
     app.update(&handle, |s| s.overlay = Overlay::default());
+}
+
+#[tauri::command]
+pub fn set_max_hr(handle: AppHandle, app: State<'_, App>, max_hr: MaxHr) {
+    app.engine().set_max_hr(max_hr.bpm());
+    app.update(&handle, |s| s.max_hr = max_hr);
+}
+
+#[tauri::command]
+pub fn set_recording(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.recorder().set_enabled(on);
+    app.update(&handle, |s| s.record = on);
+}
+
+// The commands below read or write files, so they run outside the window thread.
+
+#[tauri::command(async)]
+pub fn list_sessions(app: State<'_, App>) -> Vec<SessionInfo> {
+    let history = app.recorder().history();
+    history.list(app.max_bpm())
+}
+
+#[tauri::command(async)]
+pub fn get_session(app: State<'_, App>, id: u64) -> Result<SessionDetails, String> {
+    let history = app.recorder().history();
+    history
+        .details(id, app.max_bpm(), 600)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn delete_session(app: State<'_, App>, id: u64) -> Result<(), String> {
+    app.recorder().delete(id).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn delete_sessions(app: State<'_, App>) -> Result<(), String> {
+    app.recorder().delete_all().map_err(|e| e.to_string())
+}
+
+/// Asks where to save the table. Gives `false` if the user changed their mind.
+#[tauri::command(async)]
+pub fn export_session(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: u64,
+    russian: bool,
+) -> Result<bool, String> {
+    let history = app.recorder().history();
+    let csv = history
+        .csv(id, app.max_bpm(), russian)
+        .map_err(|e| e.to_string())?;
+    save_as(
+        &handle,
+        &format!("HeartDeck {}.csv", session::file_time(id)),
+        "csv",
+        &csv,
+    )
+}
+
+fn save_as(handle: &AppHandle, name: &str, extension: &str, text: &str) -> Result<bool, String> {
+    let dialog = handle.dialog().file().set_file_name(name);
+    let Some(path) = dialog
+        .add_filter(extension.to_uppercase(), &[extension])
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(path, text).map_err(|e| e.to_string())?;
+    Ok(true)
 }

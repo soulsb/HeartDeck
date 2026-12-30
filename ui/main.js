@@ -12,6 +12,7 @@ function openTab(id) {
     tab.tabIndex = chosen ? 0 : -1;
     $(tab.getAttribute("aria-controls")).hidden = !chosen;
   }
+  showStats(id === "stats");
 }
 for (const [i, tab] of tabs.entries()) {
   tab.addEventListener("click", () => openTab(tab.getAttribute("aria-controls")));
@@ -23,8 +24,6 @@ for (const [i, tab] of tabs.entries()) {
     next.click();
   });
 }
-openTab("sensor");
-
 const MAC = navigator.platform.startsWith("Mac");
 $("hotkey").textContent = MAC ? "⌃ Control + ⌥ Option + H" : "Ctrl + Alt + H";
 
@@ -108,7 +107,33 @@ function onApp(next) {
   $("overlay-edit").ariaPressed = String(app.overlay_editing);
   $("hotkey-text").textContent = t(app.hotkey_failed ? "overlay_hotkey_failed" : "overlay_hotkey");
   $("version").textContent = app.version;
+  onOptions(app);
 }
+
+/** A field that is being typed into is left alone. */
+function setField(input, value) {
+  if (input !== document.activeElement) input.value = value;
+}
+const maxBy = [...document.querySelectorAll("[name=max-by]")];
+function onOptions({ max_hr, max_bpm, record }) {
+  for (const radio of maxBy) radio.checked = radio.value === max_hr.by;
+  $("age").disabled = max_hr.by !== "age";
+  $("own-max").disabled = max_hr.by !== "own";
+  setField($("age"), max_hr.age ?? ($("age").value || 30));
+  setField($("own-max"), max_hr.bpm ?? ($("own-max").value || max_bpm));
+  $("max-hr").textContent = `${t("options.max")} ${max_bpm} ${t("bpm")}`;
+  $("record").checked = record;
+}
+function saveMaxHr() {
+  const by = maxBy.find((radio) => radio.checked).value;
+  const input = $(by === "age" ? "age" : "own-max");
+  // A half-typed number is not a setting yet.
+  if (!input.checkValidity() || !input.value) return;
+  const value = Math.round(Number(input.value));
+  invoke("set_max_hr", { maxHr: by === "age" ? { by, age: value } : { by, bpm: value } });
+}
+for (const input of [...maxBy, $("age"), $("own-max")]) input.addEventListener("input", saveMaxHr);
+$("record").addEventListener("change", (e) => invoke("set_recording", { on: e.target.checked }));
 
 function onServer(server) {
   $("obs-link").textContent = server.port ? `http://127.0.0.1:${server.port}/` : "…";
@@ -136,7 +161,9 @@ $("overlay-show").addEventListener("change", (e) => invoke("show_overlay", { vis
 $("overlay-edit").addEventListener("click", () => invoke("edit_overlay", { editing: !app.overlay_editing }));
 $("overlay-reset").addEventListener("click", () => invoke("reset_overlay"));
 
-(async () => {
+// Later than this file, because the statistics are in the next one.
+addEventListener("DOMContentLoaded", async () => {
+  openTab("sensor");
   await event.listen("heart", ({ payload }) => onHeart(payload));
   await event.listen("app", ({ payload }) => onApp(payload));
   await event.listen("search", ({ payload }) => onSearch(payload));
@@ -149,4 +176,4 @@ $("overlay-reset").addEventListener("click", () => invoke("reset_overlay"));
   onSearch(now.search);
   onServer(now.server);
   await loadThemes();
-})();
+});

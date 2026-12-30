@@ -39,6 +39,7 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build());
     #[cfg(target_os = "macos")]
@@ -62,6 +63,13 @@ fn main() {
             app::grab_overlay,
             app::resize_overlay,
             app::reset_overlay,
+            app::set_max_hr,
+            app::set_recording,
+            app::list_sessions,
+            app::get_session,
+            app::delete_session,
+            app::delete_sessions,
+            app::export_session,
         ])
         .setup(|tauri_app| {
             let handle = tauri_app.handle();
@@ -96,7 +104,9 @@ fn main() {
 
             handle.state::<App>().engine().set_source(settings.source);
             handle.state::<App>().start_server(settings.port, None);
-            forward(handle, "heart", heart, |_, _| {});
+            forward(handle, "heart", heart, |handle, state| {
+                handle.state::<App>().record(state)
+            });
             forward(handle, "search", search, |_, _| {});
             forward(handle, "views", views, |_, _| {});
             forward(handle, "server", server, |handle, status| {
@@ -115,6 +125,7 @@ fn main() {
         .run(|handle, event| {
             if let RunEvent::ExitRequested { .. } = event {
                 handle.state::<App>().save_geometry(handle);
+                handle.state::<App>().recorder().finish();
             }
         });
 }

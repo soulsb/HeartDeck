@@ -105,3 +105,43 @@ footer { text-align: center; margin-top: 14px; }
     radial-gradient(circle at 75% 70%, #e34f3a 0 16%, transparent 17%),
     repeating-linear-gradient(115deg, #3d7a3a 0 18px, #7fb24a 18px 30px, #1f4a63 30px 44px, #e8e2c8 44px 50px);
 }
+
+:root { --zone-1: #f39aa4; --zone-2: #ea6474; --zone-3: #d13448; --zone-4: #a01a30; --zone-5: #6b0d20; }
+@media (prefers-color-scheme: dark) {
+  :root { --zone-1: #8f3344; --zone-2: #b04355; --zone-3: #d65866; --zone-4: #f08a95; --zone-5: #ffc4c9; }
+}
+
+.tiles { display: grid; grid-template-columns: repeat(3, auto) 1fr; gap: 8px 24px; margin: 10px 0 14px; }
+.tiles dt { font-size: 13px; color: var(--quiet); }
+.tiles dd { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; }
+.tiles dd.long { font-size: 18px; line-height: 31px; }
+
+#chart { position: relative; min-height: 220px; }
+#chart:focus-visible { outline: 2px solid var(--accent); }
+#chart svg { display: block; }
+#chart text { font-size: 11px; fill: var(--quiet); }
+#chart .band { opacity: 0.1; }
+#chart .grid { stroke: var(--line); }
+#chart .gap { fill: var(--card); opacity: 0.8; }
+#chart .pulse { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+#chart .cursor line { stroke: var(--quiet); }
+#chart .cursor circle { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+#chart .tip {
+  position: absolute; top: 0; padding: 3px 8px; font-size: 12px; white-space: nowrap; pointer-events: none;
+  background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+}
+
+#zones { list-style: none; margin: 0; padding: 0; }
+#zones li { display: grid; grid-template-columns: 112px 64px 1fr 92px; align-items: center; gap: 8px; padding: 3px 0; }
+#zones .track { height: 12px; }
+#zones .bar { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+#zones .value { text-align: right; font-size: 13px; }
+
+#sessions { list-style: none; margin: 8px 0; padding: 0; max-height: 260px; overflow: auto; }
+#sessions button { display: grid; width: 100%; text-align: left; border-color: transparent; padding: 6px 10px; }
+#sessions button span { font-size: 13px; color: var(--quiet); overflow-wrap: anywhere; }
+#sessions button:hover { border-color: var(--line); }
+#sessions button[aria-pressed="true"] { background: var(--bg); border-color: var(--line); color: inherit; }
+button.sure { border-color: var(--accent); color: var(--accent); }
+input[type="number"] { width: 80px; }
+#stats-note:empty { display: none; }

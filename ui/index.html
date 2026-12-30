@@ -20,6 +20,8 @@
       <button role="tab" id="tab-sensor" aria-controls="sensor" data-t="tab.sensor"></button>
       <button role="tab" id="tab-overlay" aria-controls="overlay" data-t="tab.overlay"></button>
       <button role="tab" id="tab-obs" aria-controls="obs" data-t="tab.obs"></button>
+      <button role="tab" id="tab-stats" aria-controls="stats" data-t="tab.stats"></button>
+      <button role="tab" id="tab-options" aria-controls="options" data-t="tab.options"></button>
     </div>
 
     <main>
@@ -54,6 +56,51 @@
         </div>
         <p class="quiet" data-t="obs_note"></p>
         <div class="look" data-place="obs"></div>
+      </section>
+
+      <section id="stats" role="tabpanel" aria-labelledby="tab-stats">
+        <p id="no-sessions" class="quiet" data-t="stats.empty"></p>
+        <p id="stats-note" class="quiet" role="status"></p>
+        <div id="session" hidden>
+          <h2 id="session-title"></h2>
+          <dl class="tiles">
+            <div><dt data-t="stats.min"></dt><dd id="stat-min"></dd></div>
+            <div><dt data-t="stats.average"></dt><dd id="stat-average"></dd></div>
+            <div><dt data-t="stats.max"></dt><dd id="stat-max"></dd></div>
+            <div><dt data-t="stats.time"></dt><dd id="stat-time" class="long"></dd></div>
+          </dl>
+          <div id="chart" tabindex="0"></div>
+          <h2 data-t="stats.zones"></h2>
+          <ul id="zones"></ul>
+          <p class="quiet" data-t="stats.zones_note"></p>
+          <div class="row small">
+            <button id="session-export" data-t="stats.export"></button>
+            <button id="session-delete"></button>
+          </div>
+        </div>
+        <div id="history" hidden>
+          <h2 data-t="stats.history"></h2>
+          <p class="quiet" data-t="stats.history_note"></p>
+          <ul id="sessions"></ul>
+          <div class="row small"><button id="sessions-delete"></button></div>
+        </div>
+      </section>
+
+      <section id="options" role="tabpanel" aria-labelledby="tab-options">
+        <h2 data-t="options.zones"></h2>
+        <p class="quiet" data-t="options.zones_note"></p>
+        <div class="row">
+          <label class="check"><input type="radio" name="max-by" value="age" /> <span data-t="options.age"></span></label>
+          <input type="number" id="age" min="5" max="110" />
+        </div>
+        <div class="row">
+          <label class="check"><input type="radio" name="max-by" value="own" /> <span data-t="options.own"></span></label>
+          <input type="number" id="own-max" min="100" max="240" />
+        </div>
+        <p id="max-hr" class="quiet"></p>
+        <h2 data-t="options.history"></h2>
+        <label class="check"><input type="checkbox" id="record" /> <span data-t="options.record"></span></label>
+        <p class="quiet" data-t="options.record_note"></p>
       </section>
     </main>
 
@@ -98,5 +145,6 @@
     <script src="overlay/stage.js"></script>
     <script src="look.js"></script>
     <script src="main.js"></script>
+    <script src="stats.js"></script>
   </body>
 </html>

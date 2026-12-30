@@ -1,0 +1,613 @@
+//! Recording of the heart rate and what can be told from it afterwards.
+//!
+//! One session is one small text file named after its start in Unix milliseconds:
+//!
+//! ```text
+//! {"v":1,"device":"Polar H10"}
+//! 0 72
+//! 1004 73
+//! 2010 -
+//! ```
+//!
+//! A line is the time since the start in milliseconds and the heart rate, or `-` when there is
+//! none any more. Lines go to the file one by one, so a crash loses at most the last of them.
+
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+use chrono::{DateTime, Local, TimeZone};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    state::{HrState, SourceKind},
+    zones,
+};
+
+/// Without a heart rate for this long the session is over and the next value starts a new one.
+const END_AFTER_MS: u64 = 10 * 60 * 1000;
+/// A value is not trusted for longer than this: sensors send one about every second.
+const HOLD_MS: u64 = 5000;
+/// How long the last value before a break counts.
+const LAST_MS: u64 = 1000;
+/// Anything shorter is a test of the sensor, not a session.
+const SHORTEST_MS: u64 = 30_000;
+/// How often the system is asked to really put the file on the disk, in case the power goes out.
+const SYNC_EVERY_MS: u64 = 30_000;
+
+#[derive(Serialize, Deserialize)]
+struct Header {
+    v: u32,
+    device: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Sample {
+    at: u64,
+    bpm: Option<u16>,
+}
+
+struct Running {
+    start: u64,
+    file: File,
+    device: Option<String>,
+    last: Sample,
+    /// Time of the last real heart rate.
+    pulse: u64,
+    synced: u64,
+}
+
+pub struct Recorder {
+    dir: PathBuf,
+    enabled: bool,
+    running: Option<Running>,
+    /// After a disk error nothing is written until the source changes, instead of failing every second.
+    failed: bool,
+}
+
+impl Recorder {
+    pub fn new(dir: PathBuf, enabled: bool) -> Self {
+        Self {
+            dir,
+            enabled,
+            running: None,
+            failed: false,
+        }
+    }
+
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        if !enabled {
+            self.finish();
+        }
+    }
+
+    /// Takes every new state. The error is reported once per problem.
+    pub fn feed(&mut self, state: &HrState) -> io::Result<()> {
+        let real = state.source == Some(SourceKind::Bluetooth);
+        let same_device = |r: &Running| real && r.device == state.device;
+        if !self.running.as_ref().is_some_and(same_device) {
+            self.finish();
+            if !real {
+                self.failed = false;
+            }
+        }
+        if !real || !self.enabled || self.failed {
+            return Ok(());
+        }
+        let result = self.write(state);
+        if result.is_err() {
+            self.failed = true;
+            self.finish();
+        }
+        result
+    }
+
+    fn write(&mut self, state: &HrState) -> io::Result<()> {
+        let now = state.updated_at;
+        let expired = |r: &Running| now.saturating_sub(r.start + r.pulse) > END_AFTER_MS;
+        if state.bpm.is_some() && self.running.as_ref().is_some_and(expired) {
+            self.finish();
+        }
+        let running = match &mut self.running {
+            Some(running) => running,
+            None if state.bpm.is_none() => return Ok(()),
+            None => self.running.insert(create(&self.dir, state)?),
+        };
+        // The clock of the computer may be set back in the middle of a session.
+        let at = now.saturating_sub(running.start).max(running.last.at);
+        if state.bpm.is_none() && running.last.bpm.is_none() {
+            return Ok(());
+        }
+        running.last = Sample { at, bpm: state.bpm };
+        let line = match state.bpm {
+            Some(bpm) => {
+                running.pulse = at;
+                format!("{at} {bpm}\n")
+            }
+            None => format!("{at} -\n"),
+        };
+        running.file.write_all(line.as_bytes())?;
+        if at - running.synced > SYNC_EVERY_MS {
+            running.synced = at;
+            running.file.sync_data()?;
+        }
+        Ok(())
+    }
+
+    /// Ends the current session. A very short one is thrown away.
+    pub fn finish(&mut self) {
+        let Some(running) = self.running.take() else {
+            return;
+        };
+        drop(running.file);
+        if running.pulse < SHORTEST_MS {
+            let _ = fs::remove_file(path(&self.dir, running.start));
+        }
+    }
+
+    /// Start of the session that is being recorded now.
+    fn live(&self, now: u64) -> Option<u64> {
+        let running = self.running.as_ref()?;
+        (now.saturating_sub(running.start + running.pulse) <= END_AFTER_MS).then_some(running.start)
+    }
+
+    pub fn history(&self) -> History {
+        let now = Local::now().timestamp_millis() as u64;
+        History {
+            dir: self.dir.clone(),
+            live: self.live(now),
+        }
+    }
+
+    pub fn delete(&mut self, id: u64) -> io::Result<()> {
+        if self.running.as_ref().is_some_and(|r| r.start == id) {
+            self.running = None;
+        }
+        fs::remove_file(path(&self.dir, id))
+    }
+
+    /// Deletes the whole history, the current session included. It goes on as a new one.
+    pub fn delete_all(&mut self) -> io::Result<()> {
+        self.running = None;
+        for id in ids(&self.dir) {
+            fs::remove_file(path(&self.dir, id))?;
+        }
+        Ok(())
+    }
+}
+
+/// Local start time in a form that every system allows in a file name.
+pub fn file_time(id: u64) -> String {
+    let start = DateTime::from_timestamp_millis(id as i64).unwrap_or_default();
+    start
+        .with_timezone(&Local)
+        .format("%Y-%m-%d %H-%M")
+        .to_string()
+}
+
+fn path(dir: &Path, id: u64) -> PathBuf {
+    dir.join(format!("{id}.txt"))
+}
+
+fn ids(dir: &Path) -> Vec<u64> {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    entries
+        .filter_map(|e| e.file_name().to_str()?.strip_suffix(".txt")?.parse().ok())
+        .collect()
+}
+
+fn create(dir: &Path, state: &HrState) -> io::Result<Running> {
+    fs::create_dir_all(dir)?;
+    let start = state.updated_at;
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .append(true)
+        .open(path(dir, start))?;
+    let header = Header {
+        v: 1,
+        device: state.device.clone(),
+    };
+    file.write_all(format!("{}\n", serde_json::to_string(&header)?).as_bytes())?;
+    Ok(Running {
+        start,
+        file,
+        device: state.device.clone(),
+        last: Sample { at: 0, bpm: None },
+        pulse: 0,
+        synced: 0,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Stats {
+    /// Time from the first to the last heart rate, breaks included.
+    pub duration_ms: u64,
+    /// Time with a heart rate. The average and the zones count only this.
+    pub measured_ms: u64,
+    pub min: u16,
+    pub average: u16,
+    pub max: u16,
+    pub zones_ms: [u64; 5],
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SessionInfo {
+    /// Start in Unix milliseconds.
+    pub id: u64,
+    pub device: Option<String>,
+    /// Still being recorded.
+    pub live: bool,
+    pub stats: Stats,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SessionDetails {
+    #[serde(flatten)]
+    pub info: SessionInfo,
+    /// Lowest heart rate of each zone.
+    pub borders: [u16; 5],
+    /// Pieces of the chart without breaks inside: milliseconds from the start and heart rate.
+    pub segments: Vec<Vec<(u64, f32)>>,
+}
+
+/// Reads saved sessions. Does not hold the recorder, so slow disks do not delay the recording.
+pub struct History {
+    dir: PathBuf,
+    live: Option<u64>,
+}
+
+impl History {
+    /// Newest first. A file that cannot be read is skipped.
+    pub fn list(&self, max_hr: u16) -> Vec<SessionInfo> {
+        let mut ids = ids(&self.dir);
+        ids.sort_unstable_by(|a, b| b.cmp(a));
+        ids.into_iter()
+            .filter_map(|id| Some(self.read(id, max_hr).ok()?.0))
+            .filter(|info| info.live || info.stats.duration_ms >= SHORTEST_MS)
+            .collect()
+    }
+
+    pub fn details(&self, id: u64, max_hr: u16, points: u64) -> io::Result<SessionDetails> {
+        let (info, samples) = self.read(id, max_hr)?;
+        let lowest = |zone| (0..=max_hr).find(|&bpm| zones::zone(bpm, max_hr) == zone);
+        Ok(SessionDetails {
+            segments: segments(&samples, info.stats.duration_ms / points.max(1)),
+            borders: [1, 2, 3, 4, 5].map(|zone| lowest(zone).unwrap_or(max_hr)),
+            info,
+        })
+    }
+
+    /// The whole session as a table for Excel and similar programs.
+    pub fn csv(&self, id: u64, max_hr: u16, russian: bool) -> io::Result<String> {
+        self.csv_in(&Local, id, max_hr, russian)
+    }
+
+    fn csv_in<Z: TimeZone>(
+        &self,
+        zone: &Z,
+        id: u64,
+        max_hr: u16,
+        russian: bool,
+    ) -> io::Result<String>
+    where
+        Z::Offset: std::fmt::Display,
+    {
+        let (_, samples) = self.read(id, max_hr)?;
+        // Excel splits columns by the separator of the system language and needs the byte
+        // order mark to read anything but Latin letters.
+        let (separator, titles) = if russian {
+            (';', ["Время", "Секунды от начала", "Пульс, уд/мин", "Зона"])
+        } else {
+            (
+                ',',
+                ["Time", "Seconds from start", "\"Heart rate, bpm\"", "Zone"],
+            )
+        };
+        let row = |cells: [String; 4]| cells.join(&separator.to_string()) + "\r\n";
+        let mut csv = String::from('\u{feff}') + &row(titles.map(String::from));
+        for Sample { at, bpm } in samples {
+            let time = DateTime::from_timestamp_millis((id + at) as i64).unwrap_or_default();
+            csv += &row([
+                time.with_timezone(zone)
+                    .format("%Y-%m-%d %H:%M:%S")
+                    .to_string(),
+                (at / 1000).to_string(),
+                bpm.map_or(String::new(), |b| b.to_string()),
+                bpm.map_or(String::new(), |b| zones::zone(b, max_hr).to_string()),
+            ]);
+        }
+        Ok(csv)
+    }
+
+    fn read(&self, id: u64, max_hr: u16) -> io::Result<(SessionInfo, Vec<Sample>)> {
+        let text = String::from_utf8_lossy(&fs::read(path(&self.dir, id))?).into_owned();
+        // What follows the last line end was cut off by a crash.
+        let whole = text.rsplit_once('\n').map_or("", |(whole, _)| whole);
+        let mut lines = whole.lines();
+        let header: Header = serde_json::from_str(lines.next().unwrap_or_default())?;
+        let samples: Vec<_> = lines.filter_map(parse_line).collect();
+        let stats = stats(&samples, max_hr).ok_or(io::ErrorKind::InvalidData)?;
+        let info = SessionInfo {
+            id,
+            device: header.device,
+            live: self.live == Some(id),
+            stats,
+        };
+        Ok((info, samples))
+    }
+}
+
+fn parse_line(line: &str) -> Option<Sample> {
+    let (at, bpm) = line.split_once(' ')?;
+    Some(Sample {
+        at: at.parse().ok()?,
+        bpm: match bpm {
+            "-" => None,
+            bpm => Some(bpm.parse().ok()?),
+        },
+    })
+}
+
+/// How long each heart rate lasted, and whether a break follows it.
+fn held(samples: &[Sample]) -> impl Iterator<Item = (Sample, u16, u64, bool)> + '_ {
+    samples.iter().enumerate().filter_map(|(i, &sample)| {
+        let next = samples.get(i + 1);
+        let time = next.map(|n| n.at.saturating_sub(sample.at));
+        let gap = !matches!(time, Some(time) if time <= HOLD_MS);
+        let time = if gap { LAST_MS } else { time? };
+        let ends = gap || next.is_none_or(|n| n.bpm.is_none());
+        Some((sample, sample.bpm?, time, ends))
+    })
+}
+
+fn stats(samples: &[Sample], max_hr: u16) -> Option<Stats> {
+    let mut stats = Stats {
+        duration_ms: 0,
+        measured_ms: 0,
+        min: u16::MAX,
+        average: 0,
+        max: 0,
+        zones_ms: [0; 5],
+    };
+    let mut sum = 0;
+    let mut first = None;
+    for (sample, bpm, time, _) in held(samples) {
+        stats.duration_ms = sample.at - *first.get_or_insert(sample.at);
+        stats.measured_ms += time;
+        stats.min = stats.min.min(bpm);
+        stats.max = stats.max.max(bpm);
+        stats.zones_ms[usize::from(zones::zone(bpm, max_hr)) - 1] += time;
+        sum += u64::from(bpm) * time;
+    }
+    first?;
+    let measured = stats.measured_ms.max(1);
+    stats.average = ((sum + measured / 2) / measured) as u16;
+    Some(stats)
+}
+
+/// Averages values that fall into the same step, but never across a break.
+fn segments(samples: &[Sample], step: u64) -> Vec<Vec<(u64, f32)>> {
+    let mut segments = vec![Vec::new()];
+    let mut bucket: Vec<(u64, u16)> = Vec::new();
+    let flush = |bucket: &mut Vec<(u64, u16)>, segments: &mut Vec<Vec<(u64, f32)>>| {
+        if let Some(&(at, _)) = bucket.first() {
+            let sum: u32 = bucket.iter().map(|&(_, bpm)| u32::from(bpm)).sum();
+            let average = (sum as f32 / bucket.len() as f32 * 10.0).round() / 10.0;
+            segments
+                .last_mut()
+                .expect("there is always one")
+                .push((at, average));
+            bucket.clear();
+        }
+    };
+    for (sample, bpm, _, ends) in held(samples) {
+        if bucket.first().is_some_and(|(at, _)| sample.at - at >= step) {
+            flush(&mut bucket, &mut segments);
+        }
+        bucket.push((sample.at, bpm));
+        if ends {
+            flush(&mut bucket, &mut segments);
+            segments.push(Vec::new());
+        }
+    }
+    segments.retain(|segment| !segment.is_empty());
+    segments
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const START: u64 = 1_798_654_321_000;
+
+    fn state(at: u64, bpm: impl Into<Option<u16>>) -> HrState {
+        HrState {
+            source: Some(SourceKind::Bluetooth),
+            device: Some("Strap".into()),
+            bpm: bpm.into(),
+            updated_at: START + at,
+            ..HrState::default()
+        }
+    }
+
+    fn recorder() -> (tempfile::TempDir, Recorder) {
+        let dir = tempfile::tempdir().unwrap();
+        let recorder = Recorder::new(dir.path().join("sessions"), true);
+        (dir, recorder)
+    }
+
+    /// One value per second.
+    fn play(recorder: &mut Recorder, from: u64, to: u64, bpm: u16) {
+        for second in from..to {
+            recorder.feed(&state(second * 1000, bpm)).unwrap();
+        }
+    }
+
+    fn only(recorder: &Recorder) -> SessionDetails {
+        let history = recorder.history();
+        let list = history.list(200);
+        assert_eq!(list.len(), 1);
+        history.details(list[0].id, 200, 1000).unwrap()
+    }
+
+    #[test]
+    fn minimum_average_maximum_and_zones() {
+        let (_dir, mut recorder) = recorder();
+        play(&mut recorder, 0, 60, 100);
+        play(&mut recorder, 60, 90, 190);
+        recorder.finish();
+        let session = only(&recorder);
+        let stats = &session.info.stats;
+        assert_eq!((stats.min, stats.average, stats.max), (100, 130, 190));
+        assert_eq!(stats.zones_ms, [60_000, 0, 0, 0, 30_000]);
+        assert_eq!(session.info.device.as_deref(), Some("Strap"));
+        assert_eq!(session.borders, [0, 120, 140, 160, 180]);
+        assert_eq!(session.segments.len(), 1);
+    }
+
+    #[test]
+    fn breaks_split_the_chart_and_do_not_count() {
+        let (_dir, mut recorder) = recorder();
+        play(&mut recorder, 0, 60, 100);
+        recorder.feed(&state(60_000, None)).unwrap();
+        recorder.feed(&state(61_000, None)).unwrap();
+        // Five silent minutes must not make 100 heavier than 160.
+        play(&mut recorder, 360, 420, 160);
+        // The computer slept: there was no "no heart rate" line at all.
+        play(&mut recorder, 500, 560, 130);
+        recorder.finish();
+        let session = only(&recorder);
+        assert_eq!(session.info.stats.average, 130);
+        assert_eq!(session.info.stats.measured_ms, 180_000);
+        assert_eq!(session.info.stats.duration_ms, 559_000);
+        let edges: Vec<_> = session
+            .segments
+            .iter()
+            .map(|s| (s[0].0, s[s.len() - 1].0))
+            .collect();
+        assert_eq!(edges, [(0, 59_000), (360_000, 419_000), (500_000, 559_000)]);
+    }
+
+    #[test]
+    fn uneven_packets_are_weighted_by_time() {
+        let samples =
+            [(0, 100), (4000, 200), (5000, 200)].map(|(at, bpm)| Sample { at, bpm: Some(bpm) });
+        assert_eq!(stats(&samples, 200).unwrap().average, 133);
+    }
+
+    #[test]
+    fn a_crash_keeps_everything_but_a_torn_line() {
+        let (dir, mut recorder) = recorder();
+        play(&mut recorder, 0, 60, 100);
+        let file = path(&recorder.dir, START);
+        std::mem::forget(recorder);
+        let mut text = fs::read_to_string(&file).unwrap();
+        text += "60000 1";
+        fs::write(&file, text).unwrap();
+
+        let recorder = Recorder::new(dir.path().join("sessions"), true);
+        let session = only(&recorder);
+        assert!(!session.info.live);
+        assert_eq!(session.info.stats.min, 100);
+        assert_eq!(session.info.stats.duration_ms, 59_000);
+    }
+
+    #[test]
+    fn a_long_silence_or_another_sensor_starts_a_new_session() {
+        let (_dir, mut recorder) = recorder();
+        play(&mut recorder, 0, 60, 100);
+        recorder.feed(&state(60_000, None)).unwrap();
+        play(&mut recorder, 800, 860, 110);
+        assert_eq!(recorder.history().list(200).len(), 2);
+        for second in 860..920 {
+            recorder
+                .feed(&HrState {
+                    device: Some("Other".into()),
+                    ..state(second * 1000, 120)
+                })
+                .unwrap();
+        }
+        let list = recorder.history().list(200);
+        let averages: Vec<_> = list.iter().map(|s| s.stats.average).collect();
+        assert_eq!(averages, [120, 110, 100]);
+    }
+
+    #[test]
+    fn the_simulator_short_tries_and_switched_off_recording_leave_nothing() {
+        let (_dir, mut recorder) = recorder();
+        for second in 0..60 {
+            let simulated = HrState {
+                source: Some(SourceKind::Simulator),
+                ..state(second * 1000, 90)
+            };
+            recorder.feed(&simulated).unwrap();
+        }
+        play(&mut recorder, 100, 110, 90);
+        recorder.feed(&HrState::default()).unwrap();
+        recorder.set_enabled(false);
+        play(&mut recorder, 200, 300, 90);
+        assert!(ids(&recorder.dir).is_empty());
+    }
+
+    #[test]
+    fn the_clock_may_go_back() {
+        let (_dir, mut recorder) = recorder();
+        play(&mut recorder, 100, 160, 100);
+        play(&mut recorder, 50, 60, 100);
+        play(&mut recorder, 160, 200, 100);
+        recorder.finish();
+        assert_eq!(only(&recorder).info.stats.average, 100);
+    }
+
+    #[test]
+    fn deleting_everything_lets_the_current_session_go_on() {
+        let (_dir, mut recorder) = recorder();
+        play(&mut recorder, 0, 60, 100);
+        recorder.delete_all().unwrap();
+        assert!(ids(&recorder.dir).is_empty());
+        play(&mut recorder, 60, 120, 150);
+        assert_eq!(only(&recorder).info.stats.min, 150);
+        recorder.delete(START + 60_000).unwrap();
+        assert!(ids(&recorder.dir).is_empty());
+    }
+
+    #[test]
+    fn a_disk_error_is_reported_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocked = dir.path().join("sessions");
+        fs::write(&blocked, "not a folder").unwrap();
+        let mut recorder = Recorder::new(blocked, true);
+        assert!(recorder.feed(&state(0, 100)).is_err());
+        assert!(recorder.feed(&state(1000, 100)).is_ok());
+    }
+
+    #[test]
+    fn csv_opens_in_excel_in_both_languages() {
+        let (_dir, mut recorder) = recorder();
+        play(&mut recorder, 0, 1, 100);
+        recorder.feed(&state(1000, None)).unwrap();
+        let history = recorder.history();
+        let zone = chrono::FixedOffset::east_opt(6 * 3600).unwrap();
+        let csv = history.csv_in(&zone, START, 200, true).unwrap();
+        assert_eq!(
+            csv,
+            "\u{feff}Время;Секунды от начала;Пульс, уд/мин;Зона\r\n\
+             2026-12-31 00:12:01;0;100;1\r\n\
+             2026-12-31 00:12:02;1;;\r\n"
+        );
+        let csv = history.csv_in(&zone, START, 200, false).unwrap();
+        assert!(csv.contains("\"Heart rate, bpm\"") && csv.contains("00:12:01,0,100,1\r\n"));
+    }
+
+    #[test]
+    fn a_long_session_is_drawn_with_few_points() {
+        let (_dir, mut recorder) = recorder();
+        play(&mut recorder, 0, 3600, 100);
+        let details = recorder.history().details(START, 200, 400).unwrap();
+        let points: usize = details.segments.iter().map(Vec::len).sum();
+        assert!((200..=401).contains(&points), "{points}");
+    }
+}
