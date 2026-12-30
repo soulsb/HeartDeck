@@ -45,7 +45,7 @@ func isGreen(_ c: NSColor) -> Bool {
     c.greenComponent > 0.5 && c.redComponent < 0.45 && c.blueComponent < 0.5
 }
 
-func inspect(_ name: String) {
+func inspect(_ name: String, editing: Bool = false) {
     let file = "/tmp/smoke-\(name).png"
     let r = overlay
     run("/usr/sbin/screencapture", ["-x", "-R\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))", file])
@@ -64,6 +64,7 @@ func inspect(_ name: String) {
     }
     print("\(name): \(image.pixelsWide)x\(image.pixelsHigh), green \(green), white \(white), red \(red) of \(total)")
     print("\(name) PNG: \(data.base64EncodedString())")
+    if editing { return check(green < total / 10, "\(name): the frame of the edit mode is shown") }
     check(Double(green) > 0.4 * Double(total), "\(name): the background is transparent")
     check(white > 50 && red > 50, "\(name): the number and the heart are drawn above the game")
 }
@@ -128,8 +129,11 @@ check(clicks > 0, "a click on the overlay reaches the game")
 
 clicks = 0
 hotkey()
+inspect("editing", editing: true)
 drag(260, 260, by: 40, 100)
+print("clicks that reached the game: \(clicks)")
 drag(535, 415, by: 60, 30)
+print("clicks that reached the game: \(clicks)")
 check(clicks == 0, "in the edit mode clicks stay in the overlay")
 hotkey()
 let saved = try! JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: config + "/settings.json"))) as! [String: Any]

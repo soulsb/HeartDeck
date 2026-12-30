@@ -42,22 +42,34 @@ $script:clicks = 0
 $game.Add_MouseDown({ $script:clicks++ })
 Write-Host "screen $($game.Bounds), $([Environment]::OSVersion)"
 
-$process = Start-Process $Exe -PassThru
-Wait 10
-Check (-not $process.HasExited) 'the app is running'
-$game.Show(); $game.Activate()
-Wait 2
-
+$game.Show()
 $bitmap = New-Object System.Drawing.Bitmap 300, 120
 $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-$graphics.CopyFromScreen(200, 200, 0, 0, $bitmap.Size)
-$green = $white = $red = $total = 0
-for ($y = 0; $y -lt 120; $y += 2) { for ($x = 0; $x -lt 300; $x += 2) {
-  $c = $bitmap.GetPixel($x, $y); $total++
-  if ($c.G -gt 128 -and $c.R -lt 110 -and $c.B -lt 128) { $green++ }
-  if ([Math]::Min($c.R, [Math]::Min($c.G, $c.B)) -gt 230) { $white++ }
-  if ($c.R -gt 200 -and $c.G -lt 128) { $red++ }
-} }
+function Look {
+  $graphics.CopyFromScreen(200, 200, 0, 0, $bitmap.Size)
+  $script:green = $script:white = $script:red = $script:total = 0
+  for ($y = 0; $y -lt 120; $y += 2) { for ($x = 0; $x -lt 300; $x += 2) {
+    $c = $bitmap.GetPixel($x, $y); $script:total++
+    if ($c.G -gt 128 -and $c.R -lt 110 -and $c.B -lt 128) { $script:green++ }
+    if ([Math]::Min($c.R, [Math]::Min($c.G, $c.B)) -gt 230) { $script:white++ }
+    if ($c.R -gt 200 -and $c.G -lt 128) { $script:red++ }
+  } }
+}
+
+# The first start prepares the web view and is slow on these machines, the others must be quick.
+foreach ($launch in 1..5) {
+  $process = Start-Process $Exe -PassThru
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  $limit = if ($launch -eq 1) { 60 } else { 15 }
+  do {
+    Wait 0.5
+    $game.Activate()
+    Look
+  } until (($white -gt 50 -and $red -gt 50) -or $clock.Elapsed.TotalSeconds -gt $limit)
+  Check ($clock.Elapsed.TotalSeconds -le $limit) "launch ${launch}: the pulse is on screen after $([int]$clock.Elapsed.TotalSeconds) s"
+  Check (-not $process.HasExited) 'the app is running'
+  if ($launch -lt 5) { Stop-Process -Id $process.Id; $process.WaitForExit(); Wait 1 }
+}
 $stream = New-Object System.IO.MemoryStream
 $bitmap.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
 Write-Host "green $green, white $white, red $red of $total"
