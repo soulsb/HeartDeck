@@ -1,0 +1,76 @@
+# Checks the installed app on a real Windows desktop: a green form stands in for the game,
+# the overlay is started above it, and the screen itself is inspected.
+# Usage: windows.ps1 <path to heartdeck.exe>
+param([Parameter(Mandatory)][string]$Exe)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Native {
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+}
+'@
+$script:failures = 0
+function Check([bool]$ok, [string]$text) {
+  if ($ok) { Write-Host "PASS $text" } else { Write-Host "FAIL $text"; $script:failures++ }
+}
+function Wait([double]$seconds) {
+  $end = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $end) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20 }
+}
+
+$config = Join-Path $env:TEMP 'heartdeck-smoke'
+Remove-Item $config -Recurse -Force -ErrorAction SilentlyContinue
+New-Item $config -ItemType Directory | Out-Null
+@'
+{"source":{"kind":"simulator","scenario":"rest"},
+ "overlay":{"visible":true,"position":[200,200],"size":[300,120]}}
+'@ | Set-Content (Join-Path $config 'settings.json') -Encoding ascii
+$env:HEARTDECK_CONFIG_DIR = $config
+
+# A borderless form over the whole screen: the way games run in "borderless" mode.
+$game = New-Object System.Windows.Forms.Form
+$game.FormBorderStyle = 'None'
+$game.StartPosition = 'Manual'
+$game.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$game.BackColor = [System.Drawing.Color]::FromArgb(0, 180, 50)
+$script:clicks = 0
+$game.Add_MouseDown({ $script:clicks++ })
+Write-Host "screen $($game.Bounds), $([Environment]::OSVersion)"
+
+$process = Start-Process $Exe -PassThru
+Wait 10
+Check (-not $process.HasExited) 'the app is running'
+$game.Show(); $game.Activate()
+Wait 2
+
+$bitmap = New-Object System.Drawing.Bitmap 300, 120
+$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+$graphics.CopyFromScreen(200, 200, 0, 0, $bitmap.Size)
+$green = $white = $red = $total = 0
+for ($y = 0; $y -lt 120; $y += 2) { for ($x = 0; $x -lt 300; $x += 2) {
+  $c = $bitmap.GetPixel($x, $y); $total++
+  if ($c.G -gt 128 -and $c.R -lt 110 -and $c.B -lt 128) { $green++ }
+  if ([Math]::Min($c.R, [Math]::Min($c.G, $c.B)) -gt 230) { $white++ }
+  if ($c.R -gt 200 -and $c.G -lt 128) { $red++ }
+} }
+$stream = New-Object System.IO.MemoryStream
+$bitmap.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
+Write-Host "green $green, white $white, red $red of $total"
+Write-Host "PNG: $([Convert]::ToBase64String($stream.ToArray()))"
+Check ($green -gt 0.4 * $total) 'the background is transparent'
+Check ($white -gt 50 -and $red -gt 50) 'the number and the heart are drawn above the game'
+
+$point = New-Object Native+POINT; $point.X = 350; $point.Y = 260
+Check ([Native]::WindowFromPoint($point) -eq $game.Handle) 'the window under the pointer is the game'
+[Native]::SetCursorPos(350, 260) | Out-Null
+[Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+Wait 1
+Check ($script:clicks -gt 0) 'a click on the overlay reaches the game'
+
+$game.Close()
+if (-not $process.HasExited) { Stop-Process -Id $process.Id }
+exit $script:failures

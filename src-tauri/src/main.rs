@@ -1,7 +1,85 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app;
+mod overlay;
+
+use std::path::PathBuf;
+
+use app::App;
+use tauri::{Emitter, Manager, RunEvent, WindowEvent};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
 fn main() {
-    tauri::Builder::default()
-        .run(tauri::generate_context!())
-        .expect("failed to run HeartDeck");
+    let builder = tauri::Builder::default()
+        // Must be the first plugin: a second launch only brings the running window forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_nspanel::init());
+
+    builder
+        .invoke_handler(tauri::generate_handler![
+            app::snapshot,
+            app::set_source,
+            app::show_overlay,
+            app::edit_overlay,
+            app::resize_overlay,
+            app::reset_overlay,
+        ])
+        .setup(|tauri_app| {
+            let handle = tauri_app.handle();
+            // The override keeps automated runs away from the user's real settings.
+            let dir = match std::env::var_os("HEARTDECK_CONFIG_DIR") {
+                Some(dir) => PathBuf::from(dir),
+                None => handle.path().app_config_dir()?,
+            };
+            let state = App::new(&dir);
+            let settings = state.settings();
+            let mut heart = state.engine().subscribe();
+            tauri_app.manage(state);
+
+            overlay::create(handle, &settings.overlay)?;
+
+            let edit = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyH);
+            let registered = handle
+                .global_shortcut()
+                .on_shortcut(edit, |handle, _, event| {
+                    if event.state == ShortcutState::Pressed {
+                        let app = handle.state::<App>();
+                        app.set_editing(handle, !app.editing());
+                    }
+                });
+            if let Err(error) = registered {
+                eprintln!("the overlay hotkey is taken: {error}");
+                handle.state::<App>().hotkey_failed();
+            }
+
+            handle.state::<App>().engine().set_source(settings.source);
+            let handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                while heart.changed().await.is_ok() {
+                    let state = heart.borrow_and_update().clone();
+                    let _ = handle.emit("heart", state);
+                }
+            });
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // The overlay has no close button of its own, so it must not outlive the main window.
+            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("failed to start HeartDeck")
+        .run(|handle, event| {
+            if let RunEvent::ExitRequested { .. } = event {
+                handle.state::<App>().save_geometry(handle);
+            }
+        });
 }

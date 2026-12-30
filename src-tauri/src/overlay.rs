@@ -1,0 +1,207 @@
+//! The transparent window above the game.
+
+use heartdeck_core::settings::Overlay;
+use tauri::{
+    utils::config::BackgroundThrottlingPolicy, AppHandle, LogicalSize, Manager, PhysicalPosition,
+    WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+
+const LABEL: &str = "overlay";
+const MARGIN: i32 = 48;
+
+pub fn create(handle: &AppHandle, settings: &Overlay) -> tauri::Result<()> {
+    #[cfg_attr(target_os = "linux", allow(unused_variables))]
+    let window =
+        WebviewWindowBuilder::new(handle, LABEL, WebviewUrl::App("overlay/index.html".into()))
+            .title("HeartDeck overlay")
+            .inner_size(settings.size.0, settings.size.1)
+            .transparent(true)
+            .decorations(false)
+            .shadow(false)
+            // GTK ignores size changes of a fixed-size window; elsewhere the page has its own grip.
+            .resizable(cfg!(target_os = "linux"))
+            .always_on_top(true)
+            .skip_taskbar(true)
+            // Clicking the overlay in the edit mode must not take the keyboard from the game.
+            .focusable(false)
+            .focused(false)
+            .accept_first_mouse(true)
+            // The page is in the background by definition; it still has to keep up.
+            .background_throttling(BackgroundThrottlingPolicy::Disabled)
+            .visible(false)
+            .build()?;
+    #[cfg(target_os = "macos")]
+    macos::become_panel(&window)?;
+    // On Linux this may only be called for a window that has been shown; `set_visible` repeats it.
+    #[cfg(not(target_os = "linux"))]
+    window.set_ignore_cursor_events(true)?;
+    place(handle, settings);
+    if settings.visible {
+        set_visible(handle, true);
+    }
+    Ok(())
+}
+
+fn window(handle: &AppHandle) -> Option<WebviewWindow> {
+    handle.get_webview_window(LABEL)
+}
+
+/// Moves the window to the saved place, or to the corner of the main screen if there is no
+/// saved place or its screen is gone.
+pub fn place(handle: &AppHandle, settings: &Overlay) {
+    let Some(window) = window(handle) else { return };
+    let _ = window.set_size(LogicalSize::new(settings.size.0, settings.size.1));
+    let screens: Vec<Screen> = window
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| Screen {
+            origin: (m.position().x, m.position().y),
+            size: (m.size().width as i32, m.size().height as i32),
+        })
+        .collect();
+    let position = settings
+        .position
+        .filter(|p| on_any_screen(*p, &screens))
+        .unwrap_or_else(|| {
+            let primary = window.primary_monitor().ok().flatten();
+            let origin = primary.map_or((0, 0), |m| (m.position().x, m.position().y));
+            (origin.0 + MARGIN, origin.1 + MARGIN)
+        });
+    let _ = window.set_position(PhysicalPosition::new(position.0, position.1));
+}
+
+struct Screen {
+    origin: (i32, i32),
+    size: (i32, i32),
+}
+
+/// The corner alone is not enough: a window hanging off the edge by a few pixels is
+/// fine, one whose grabbable part is off every screen is lost.
+fn on_any_screen(position: (i32, i32), screens: &[Screen]) -> bool {
+    const GRAB: i32 = 40;
+    let point = (position.0 + GRAB, position.1 + GRAB / 2);
+    screens.iter().any(|s| {
+        (s.origin.0..s.origin.0 + s.size.0).contains(&point.0)
+            && (s.origin.1..s.origin.1 + s.size.1).contains(&point.1)
+    })
+}
+
+pub fn geometry(handle: &AppHandle) -> Option<((i32, i32), (f64, f64))> {
+    let window = window(handle)?;
+    let position = window.outer_position().ok()?;
+    let size = window
+        .inner_size()
+        .ok()?
+        .to_logical::<f64>(window.scale_factor().ok()?);
+    Some(((position.x, position.y), (size.width, size.height)))
+}
+
+pub fn resize(handle: &AppHandle, size: (f64, f64)) {
+    if let Some(window) = window(handle) {
+        let _ = window.set_size(LogicalSize::new(size.0, size.1));
+    }
+}
+
+/// Outside the edit mode every click goes to whatever is under the overlay.
+pub fn set_editing(handle: &AppHandle, editing: bool) {
+    if let Some(window) = window(handle) {
+        let _ = window.set_ignore_cursor_events(!editing);
+    }
+}
+
+pub fn set_visible(handle: &AppHandle, visible: bool) {
+    #[cfg(target_os = "macos")]
+    macos::set_visible(handle, visible);
+    #[cfg(not(target_os = "macos"))]
+    if let Some(window) = window(handle) {
+        if visible {
+            let _ = window.show();
+            #[cfg(target_os = "linux")]
+            let _ = window.set_ignore_cursor_events(
+                !handle
+                    .try_state::<crate::app::App>()
+                    .is_some_and(|a| a.editing()),
+            );
+        } else {
+            let _ = window.hide();
+        }
+    }
+}
+
+/// An ordinary window is never drawn above another program's full screen space.
+/// A non-activating panel is.
+#[cfg(target_os = "macos")]
+mod macos {
+    use tauri::{AppHandle, Manager, WebviewWindow};
+    use tauri_nspanel::{
+        tauri_panel, CollectionBehavior, ManagerExt, PanelLevel, StyleMask, WebviewWindowExt,
+    };
+
+    tauri_panel! {
+        panel!(OverlayPanel {
+            config: {
+                can_become_key_window: false,
+                can_become_main_window: false,
+                is_floating_panel: true
+            }
+        })
+    }
+
+    pub fn become_panel(window: &WebviewWindow) -> tauri::Result<()> {
+        let panel = window.to_panel::<OverlayPanel>()?;
+        panel.set_level(PanelLevel::ScreenSaver.value());
+        if let Err(error) = panel.add_style_mask(StyleMask::empty().nonactivating_panel().into()) {
+            eprintln!("the overlay may take focus: {error:?}");
+        }
+        panel.set_collection_behavior(
+            CollectionBehavior::new()
+                .can_join_all_spaces()
+                .full_screen_auxiliary()
+                .stationary()
+                .ignores_cycle()
+                .into(),
+        );
+        panel.set_hides_on_deactivate(false);
+        Ok(())
+    }
+
+    pub fn set_visible(handle: &AppHandle, visible: bool) {
+        let main = handle.clone();
+        let _ = handle.run_on_main_thread(move || {
+            if let Ok(panel) = main.get_webview_panel(super::LABEL) {
+                if visible {
+                    panel.order_front_regardless();
+                } else {
+                    panel.hide();
+                }
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_on_a_missing_screen_is_not_restored() {
+        let laptop = Screen {
+            origin: (0, 0),
+            size: (1920, 1080),
+        };
+        let left = Screen {
+            origin: (-2560, 0),
+            size: (2560, 1440),
+        };
+        assert!(on_any_screen((-2000, 100), &[left, laptop]));
+        let laptop = [Screen {
+            origin: (0, 0),
+            size: (1920, 1080),
+        }];
+        assert!(!on_any_screen((-2000, 100), &laptop));
+        assert!(on_any_screen((-10, -10), &laptop));
+        assert!(!on_any_screen((1900, 100), &laptop));
+        assert!(!on_any_screen((0, 0), &[]));
+    }
+}

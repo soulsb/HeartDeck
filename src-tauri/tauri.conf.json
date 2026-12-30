@@ -1,17 +1,21 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "HeartDeck",
-  "version": "0.0.1",
+  "mainBinaryName": "heartdeck",
   "identifier": "io.github.soulsb.heartdeck",
   "build": { "frontendDist": "../ui" },
   "app": {
-    "windows": [{ "title": "HeartDeck", "width": 480, "height": 320 }],
-    "security": { "csp": "default-src 'self'" }
+    "withGlobalTauri": true,
+    "macOSPrivateApi": true,
+    "windows": [
+      { "title": "HeartDeck", "width": 460, "height": 720, "minWidth": 380, "minHeight": 480 }
+    ],
+    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost" }
   },
   "bundle": {
     "active": true,
     "targets": ["nsis", "app", "dmg"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "macOS": { "signingIdentity": "-" }
+    "macOS": { "signingIdentity": "-", "minimumSystemVersion": "11.0" }
   }
 }
