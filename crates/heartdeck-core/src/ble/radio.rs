@@ -3,7 +3,10 @@
 use std::{
     collections::HashMap,
     pin::pin,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
@@ -42,6 +45,8 @@ pub struct SystemRadio {
     adapter: AsyncMutex<Start>,
     scans: watch::Sender<usize>,
     seen: Seen,
+    /// The same failure repeats every second while there is no adapter; one line is enough.
+    failure_logged: AtomicBool,
 }
 
 enum Start {
@@ -56,6 +61,7 @@ impl Default for SystemRadio {
             adapter: AsyncMutex::new(Start::Not),
             scans: watch::Sender::new(0),
             seen: Seen::default(),
+            failure_logged: AtomicBool::new(false),
         }
     }
 }
@@ -93,7 +99,9 @@ impl SystemRadio {
                 // A dongle may be plugged in later, so the next call tries again.
                 *start = Start::Not;
                 if let Ok(Err(error)) = other {
-                    eprintln!("Bluetooth did not start: {error}");
+                    if !self.failure_logged.swap(true, Ordering::Relaxed) {
+                        eprintln!("Bluetooth did not start: {error}");
+                    }
                 }
                 Err(Availability::NoAdapter)
             }

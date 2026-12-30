@@ -30,6 +30,29 @@ function beat() {
 }
 
 if (window.__TAURI__) inWindow();
+else inBrowser();
+
+/** The page opened in OBS or in a browser. Viewers see the pulse and nothing about the setup. */
+function inBrowser() {
+  navigator.serviceWorker?.register("offline.js").catch(() => {});
+  const connect = () => {
+    const socket = new WebSocket(`ws://${location.host}/ws`);
+    socket.onmessage = ({ data }) => {
+      const update = JSON.parse(data);
+      if (update.type !== "heart") return;
+      document.body.classList.remove("offline");
+      show(update);
+    };
+    // Also fires when the connection could not be made, so this never gives up.
+    socket.onclose = () => {
+      document.body.classList.add("offline");
+      show(null);
+      setTimeout(connect, 1000);
+    };
+  };
+  document.body.classList.add("offline");
+  connect();
+}
 
 /** Inside the HeartDeck window above the game. */
 async function inWindow() {

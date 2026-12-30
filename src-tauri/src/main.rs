@@ -12,14 +12,19 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 use tokio::sync::watch;
 
 /// Sends every new value to the windows. Values that come faster than they are sent are skipped.
-fn forward<T>(handle: &AppHandle, event: &'static str, mut values: watch::Receiver<T>)
-where
+fn forward<T>(
+    handle: &AppHandle,
+    event: &'static str,
+    mut values: watch::Receiver<T>,
+    also: impl Fn(&AppHandle, &T) + Send + 'static,
+) where
     T: Clone + Serialize + Send + Sync + 'static,
 {
     let handle = handle.clone();
     tauri::async_runtime::spawn(async move {
         while values.changed().await.is_ok() {
             let value = values.borrow_and_update().clone();
+            also(&handle, &value);
             let _ = handle.emit(event, value);
         }
     });
@@ -34,6 +39,7 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build());
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_nspanel::init());
@@ -44,6 +50,8 @@ fn main() {
             app::set_source,
             app::search_sensors,
             app::open_bluetooth_settings,
+            app::copy_obs_link,
+            app::change_port,
             app::show_overlay,
             app::edit_overlay,
             app::resize_overlay,
@@ -60,6 +68,7 @@ fn main() {
             let settings = state.settings();
             let heart = state.engine().subscribe();
             let search = state.engine().subscribe_search();
+            let server = state.subscribe_server();
             tauri_app.manage(state);
 
             overlay::create(handle, &settings.overlay)?;
@@ -79,8 +88,12 @@ fn main() {
             }
 
             handle.state::<App>().engine().set_source(settings.source);
-            forward(handle, "heart", heart);
-            forward(handle, "search", search);
+            handle.state::<App>().start_server(settings.port, None);
+            forward(handle, "heart", heart, |_, _| {});
+            forward(handle, "search", search, |_, _| {});
+            forward(handle, "server", server, |handle, status| {
+                handle.state::<App>().keep_port(handle, status)
+            });
             Ok(())
         })
         .on_window_event(|window, event| {

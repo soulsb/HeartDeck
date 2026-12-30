@@ -101,6 +101,8 @@ for type in [CGEventType.leftMouseDown, .leftMouseUp] {
 wait(1)
 check(clicks > 0, "a click on the overlay reaches the game")
 
+check(run("/bin/sh", ["-c", "curl -sf http://127.0.0.1:47800/api/heart | tee /dev/stderr | grep -q '\"bpm\":[1-9]'"]) == 0, "the local link gives the heart rate")
+
 window.toggleFullScreen(nil)
 wait(5)
 check(window.styleMask.contains(.fullScreen), "the game is in its own full screen space")

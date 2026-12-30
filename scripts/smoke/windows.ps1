@@ -71,6 +71,10 @@ Check ([Native]::WindowFromPoint($point) -eq $game.Handle) 'the window under the
 Wait 1
 Check ($script:clicks -gt 0) 'a click on the overlay reaches the game'
 
+$heart = Invoke-RestMethod 'http://127.0.0.1:47800/api/heart'
+Write-Host ($heart | ConvertTo-Json -Compress)
+Check ($heart.bpm -gt 0) 'the local link gives the heart rate'
+
 $game.Close()
 if (-not $process.HasExited) { Stop-Process -Id $process.Id }
 exit $script:failures

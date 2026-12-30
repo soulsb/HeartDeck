@@ -28,6 +28,8 @@ pub enum Source {
 pub struct Settings {
     pub source: Option<Source>,
     pub overlay: Overlay,
+    /// Port of the OBS page. Chosen once and then kept, because the link is saved in OBS.
+    pub port: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

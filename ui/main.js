@@ -88,6 +88,23 @@ function onApp(next) {
   $("version").textContent = app.version;
 }
 
+function onServer(server) {
+  $("obs-link").textContent = server.port ? `http://127.0.0.1:${server.port}/` : "…";
+  $("obs-status").textContent = server.busy
+    ? t("obs_busy")
+    : [t("obs_ready"), server.clients && `${t("obs_clients")} ${server.clients}`].filter(Boolean).join(". ");
+  $("obs-port").hidden = !server.busy;
+}
+
+const copyLabel = (key) => ($("obs-copy").textContent = t(key));
+copyLabel("obs_copy");
+$("obs-copy").addEventListener("click", async () => {
+  await invoke("copy_obs_link");
+  copyLabel("obs_copied");
+  setTimeout(copyLabel, 1500, "obs_copy");
+});
+$("obs-port").addEventListener("click", () => invoke("change_port"));
+
 $("search").addEventListener("click", () => invoke("search_sensors", { on: !search.active }));
 $("system-settings").addEventListener("click", (e) =>
   invoke("open_bluetooth_settings", { permission: e.target.dataset.permission === "true" }),
@@ -101,8 +118,10 @@ $("overlay-reset").addEventListener("click", () => invoke("reset_overlay"));
   await event.listen("heart", ({ payload }) => onHeart(payload));
   await event.listen("app", ({ payload }) => onApp(payload));
   await event.listen("search", ({ payload }) => onSearch(payload));
+  await event.listen("server", ({ payload }) => onServer(payload));
   const now = await invoke("snapshot");
   onApp(now);
   onHeart(now.heart);
   onSearch(now.search);
+  onServer(now.server);
 })();

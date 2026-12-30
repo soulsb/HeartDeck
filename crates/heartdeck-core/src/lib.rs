@@ -4,6 +4,7 @@
 pub mod ble;
 pub mod engine;
 pub mod hrs;
+pub mod server;
 pub mod settings;
 pub mod sim;
 pub mod state;

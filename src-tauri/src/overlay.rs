@@ -133,7 +133,7 @@ pub fn set_visible(handle: &AppHandle, visible: bool) {
 /// A non-activating panel is.
 #[cfg(target_os = "macos")]
 mod macos {
-    use tauri::{AppHandle, Manager, WebviewWindow};
+    use tauri::{AppHandle, WebviewWindow};
     use tauri_nspanel::{
         tauri_panel, CollectionBehavior, ManagerExt, PanelLevel, StyleMask, WebviewWindowExt,
     };

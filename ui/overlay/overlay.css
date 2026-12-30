@@ -58,6 +58,9 @@ body {
 #pulse.empty #heart { fill: #8b8f98; }
 #pulse.empty #bpm { color: #d5d8de; }
 
+/* HeartDeck is not running: a stream should not show an empty frame. */
+body.offline #pulse { visibility: hidden; }
+
 #caption {
   position: absolute;
   bottom: 2px;

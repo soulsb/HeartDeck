@@ -11,17 +11,21 @@ use std::{
 use heartdeck_core::{
     ble::{radio::SystemRadio, Search},
     engine::Engine,
+    server::{Server, ServerStatus},
     settings::{Overlay, Settings, Source, Store, DEFAULT_SIZE, MIN_SIZE},
     state::HrState,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tokio::sync::watch;
 
 use crate::overlay;
 
 pub struct App {
     store: Mutex<Store>,
     engine: Mutex<Engine>,
+    server: Mutex<Server>,
     editing: AtomicBool,
     hotkey_failed: AtomicBool,
 }
@@ -36,6 +40,7 @@ pub struct Snapshot {
     hotkey_failed: bool,
     heart: HrState,
     search: Search,
+    server: ServerStatus,
 }
 
 impl App {
@@ -46,6 +51,7 @@ impl App {
                 tauri::async_runtime::handle().inner().clone(),
                 Arc::new(SystemRadio::default()),
             )),
+            server: Mutex::new(Server::default()),
             editing: AtomicBool::new(false),
             hotkey_failed: AtomicBool::new(false),
         }
@@ -65,6 +71,27 @@ impl App {
 
     pub fn hotkey_failed(&self) {
         self.hotkey_failed.store(true, Ordering::Relaxed);
+    }
+
+    pub fn subscribe_server(&self) -> watch::Receiver<ServerStatus> {
+        self.server.lock().unwrap().subscribe()
+    }
+
+    /// Serves the OBS page on the given port, or on a free one other than `avoid`.
+    pub fn start_server(&self, port: Option<u16>, avoid: Option<u16>) {
+        let heart = self.engine().subscribe();
+        let runtime = tauri::async_runtime::handle();
+        self.server
+            .lock()
+            .unwrap()
+            .start(runtime.inner(), port, avoid, heart);
+    }
+
+    /// The link is saved in OBS, so the port must stay the same from now on.
+    pub fn keep_port(&self, handle: &AppHandle, status: &ServerStatus) {
+        if !status.busy && status.port.is_some() && status.port != self.settings().port {
+            self.update(handle, |s| s.port = status.port);
+        }
     }
 
     fn update(&self, handle: &AppHandle, change: impl FnOnce(&mut Settings)) {
@@ -90,6 +117,7 @@ impl App {
             hotkey_failed: self.hotkey_failed.load(Ordering::Relaxed),
             heart: engine.subscribe().borrow().clone(),
             search: engine.subscribe_search().borrow().clone(),
+            server: self.subscribe_server().borrow().clone(),
         }
     }
 
@@ -152,6 +180,22 @@ pub fn open_bluetooth_settings(permission: bool) {
     if let Err(error) = std::process::Command::new(program).arg(page).spawn() {
         eprintln!("system settings did not open: {error}");
     }
+}
+
+#[tauri::command]
+pub fn copy_obs_link(handle: AppHandle, app: State<'_, App>) -> Result<(), String> {
+    let port = app.subscribe_server().borrow().port;
+    let port = port.ok_or("the page is not running")?;
+    handle
+        .clipboard()
+        .write_text(format!("http://127.0.0.1:{port}/"))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn change_port(app: State<'_, App>) {
+    let current = app.subscribe_server().borrow().port;
+    app.start_server(None, current);
 }
 
 #[tauri::command]
