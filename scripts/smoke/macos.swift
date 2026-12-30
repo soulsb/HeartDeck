@@ -3,6 +3,7 @@
 // Usage: swift macos.swift /Applications/HeartDeck.app
 import AppKit
 
+let app = NSApplication.shared
 var overlay = CGRect(x: 200, y: 200, width: 300, height: 120)
 let appPath = CommandLine.arguments[1]
 var failures = 0
@@ -24,7 +25,11 @@ func run(_ tool: String, _ args: [String]) -> Int32 {
 }
 
 func wait(_ seconds: Double) {
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
+    // Unlike a bare run loop, this also delivers clicks to the game window.
+    let end = Date(timeIntervalSinceNow: seconds)
+    while let event = app.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) {
+        app.sendEvent(event)
+    }
 }
 
 final class Game: NSView {
@@ -63,7 +68,6 @@ func inspect(_ name: String) {
     check(white > 50 && red > 50, "\(name): the number and the heart are drawn above the game")
 }
 
-let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 let screen = NSScreen.main!
 print("screen \(screen.frame), scale \(screen.backingScaleFactor), \(ProcessInfo.processInfo.operatingSystemVersionString)")

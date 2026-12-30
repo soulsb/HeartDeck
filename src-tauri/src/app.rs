@@ -212,6 +212,14 @@ pub fn edit_overlay(handle: AppHandle, app: State<'_, App>, editing: bool) {
     app.set_editing(&handle, editing);
 }
 
+/// Top left corner in logical pixels.
+#[tauri::command]
+pub fn move_overlay(handle: AppHandle, app: State<'_, App>, x: f64, y: f64) {
+    if app.editing() {
+        overlay::move_to(&handle, (x, y));
+    }
+}
+
 #[tauri::command]
 pub fn resize_overlay(handle: AppHandle, app: State<'_, App>, width: f64, height: f64) {
     if app.editing() {

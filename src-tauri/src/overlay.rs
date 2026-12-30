@@ -2,8 +2,8 @@
 
 use heartdeck_core::settings::Overlay;
 use tauri::{
-    utils::config::BackgroundThrottlingPolicy, AppHandle, LogicalSize, Manager, PhysicalPosition,
-    WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    utils::config::BackgroundThrottlingPolicy, AppHandle, LogicalPosition, LogicalSize, Manager,
+    PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
 const LABEL: &str = "overlay";
@@ -95,6 +95,12 @@ pub fn geometry(handle: &AppHandle) -> Option<((i32, i32), (f64, f64))> {
         .ok()?
         .to_logical::<f64>(window.scale_factor().ok()?);
     Some(((position.x, position.y), (size.width, size.height)))
+}
+
+pub fn move_to(handle: &AppHandle, position: (f64, f64)) {
+    if let Some(window) = window(handle) {
+        let _ = window.set_position(LogicalPosition::new(position.0, position.1));
+    }
 }
 
 pub fn resize(handle: &AppHandle, size: (f64, f64)) {

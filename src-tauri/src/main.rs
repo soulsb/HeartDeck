@@ -54,6 +54,7 @@ fn main() {
             app::change_port,
             app::show_overlay,
             app::edit_overlay,
+            app::move_overlay,
             app::resize_overlay,
             app::reset_overlay,
         ])
