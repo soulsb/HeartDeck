@@ -1,4 +1,4 @@
-# An hour of the packaged app on both systems. The numbers go to the README by hand.
+# The packaged app at work for hours on both systems. The numbers go to the README by hand.
 name: measure
 on:
   workflow_dispatch:
@@ -14,11 +14,23 @@ jobs:
         include:
           - os: windows-latest
             program: target/release/heartdeck.exe
+            variant: overlay
+            minutes: 60
           - os: macos-26-intel
             program: target/release/bundle/macos/HeartDeck.app/Contents/MacOS/heartdeck
-    name: measure-${{ matrix.os }}
+            variant: overlay
+            minutes: 240
+          - os: macos-26-intel
+            program: target/release/bundle/macos/HeartDeck.app/Contents/MacOS/heartdeck
+            variant: hidden
+            minutes: 240
+          - os: macos-26-intel
+            program: target/release/bundle/macos/HeartDeck.app/Contents/MacOS/heartdeck
+            variant: idle
+            minutes: 240
+    name: measure-${{ matrix.os }}-${{ matrix.variant }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -33,7 +45,7 @@ jobs:
       - run: npm ci
       - run: npm run tauri build -- ${{ runner.os == 'macOS' && '--bundles app' || '--no-bundle' }}
       - if: runner.os == 'Windows'
-        run: python scripts/measure.py ${{ matrix.program }} 60
+        run: python scripts/measure.py ${{ matrix.program }} ${{ matrix.minutes }} ${{ matrix.variant }}
       # Memory of other processes is only visible to the administrator here.
       - if: runner.os == 'macOS'
-        run: sudo "$(which python)" scripts/measure.py ${{ matrix.program }} 60
+        run: sudo "$(which python)" scripts/measure.py ${{ matrix.program }} ${{ matrix.minutes }} ${{ matrix.variant }}

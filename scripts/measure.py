@@ -1,38 +1,44 @@
 """Measures memory and processor use of the installed app the way it runs during a game:
 the overlay is shown, the settings window is closed. The simulator stands in for the sensor.
 
-    python measure.py <program> [minutes]
+    python measure.py <program> [minutes] [overlay|hidden|idle]
 
-Needs psutil. The web views are separate processes, so they are counted too. On macOS they
-do not belong to the app formally: every WebKit process that appears after the start is taken.
+"hidden" is the same without the overlay, "idle" has no source: if memory grows, the difference
+between the three tells where. Needs psutil. The web views are separate processes, so they are
+counted too. On macOS they are not children of the app, but the system knows who is responsible.
 """
 
-import json, os, platform, re, subprocess, sys, tempfile, time
+import ctypes, json, os, platform, re, subprocess, sys, tempfile, time
 
 import psutil
 
 program, minutes = sys.argv[1], float(sys.argv[2]) if len(sys.argv) > 2 else 60
+variant = sys.argv[3] if len(sys.argv) > 3 else "overlay"
 
 
 def webkit():
-    return {p.pid for p in psutil.process_iter(["name"]) if "com.apple.WebKit" in (p.info["name"] or "")}
+    if platform.system() != "Darwin":
+        return []
+    responsible = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
+    found = psutil.process_iter(["name"])
+    return [p for p in found if "com.apple.WebKit" in (p.info["name"] or "") and responsible(p.pid) == app.pid]
 
 
 config = tempfile.mkdtemp()
 with open(os.path.join(config, "settings.json"), "w") as file:
-    json.dump({"source": {"kind": "simulator", "scenario": "rest"}, "onboarded": True}, file)
+    source = None if variant == "idle" else {"kind": "simulator", "scenario": "rest"}
+    json.dump({"source": source, "onboarded": True, "overlay": {"visible": variant != "hidden"}}, file)
 # On macOS only the administrator sees the memory of others, but the app itself runs as usual.
 owner = os.environ.get("SUDO_USER")
 if owner:
     subprocess.run(["chown", "-R", owner, config], check=True)
-before = webkit()
 app = subprocess.Popen([program, "--hidden"], env={**os.environ, "HEARTDECK_CONFIG_DIR": config}, user=owner)
 time.sleep(60)  # the start itself is not interesting
 
 
 def processes():
     main = psutil.Process(app.pid)
-    return [main, *main.children(recursive=True), *map(psutil.Process, webkit() - before)]
+    return [main, *main.children(recursive=True), *webkit()]
 
 
 def processor():
@@ -49,17 +55,17 @@ def megabytes(process):
 
 
 def memory():
-    return sum(map(megabytes, processes()))
+    return {f"{p.pid} {p.name()}": megabytes(p) for p in processes()}
 
 
-for p in processes():
-    print(f"{p.name():40} {megabytes(p):7.1f} MB")
-print(f"{platform.platform()}, {psutil.cpu_count()} logical cores, {minutes:g} min", flush=True)
+print(f"{platform.platform()}, {psutil.cpu_count()} logical cores, {minutes:g} min, {variant}", flush=True)
 started, used, samples = time.time(), processor(), []
 while time.time() - started < minutes * 60:
-    samples.append(memory())
+    parts = memory()
+    samples.append(sum(parts.values()))
     if len(samples) % 10 == 1:
-        print(f"{(time.time() - started) / 60:5.1f} min  {samples[-1]:6.1f} MB", flush=True)
+        listed = ", ".join(f"{name.replace('com.apple.WebKit.', '')} {size:.1f}" for name, size in parts.items())
+        print(f"{(time.time() - started) / 60:5.1f} min  {samples[-1]:6.1f} MB  ({listed})", flush=True)
     time.sleep(30)
 elapsed = time.time() - started
 share = (processor() - used) / elapsed * 100
