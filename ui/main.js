@@ -4,8 +4,20 @@ const { core, event } = window.__TAURI__;
 const $ = (id) => document.getElementById(id);
 const invoke = core.invoke;
 
+function make(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  Object.assign(node, attributes);
+  node.append(...children);
+  return node;
+}
+
+addEventListener("error", (e) => invoke("log_error", { message: `${e.message} ${e.filename}:${e.lineno}` }));
+addEventListener("unhandledrejection", (e) => invoke("log_error", { message: String(e.reason) }));
+
 const tabs = [...document.querySelectorAll("#tabs [role=tab]")];
 function openTab(id) {
+  // Survives the redraw after a change of the language.
+  sessionStorage.setItem("tab", id);
   for (const tab of tabs) {
     const chosen = tab.getAttribute("aria-controls") === id;
     tab.ariaSelected = String(chosen);
@@ -24,9 +36,6 @@ for (const [i, tab] of tabs.entries()) {
     next.click();
   });
 }
-const MAC = navigator.platform.startsWith("Mac");
-$("hotkey").textContent = MAC ? "⌃ Control + ⌥ Option + H" : "Ctrl + Alt + H";
-
 const scenarios = ["tour", "rest", "load", "spike", "dropout"].map((scenario) => {
   const button = document.createElement("button");
   button.textContent = t(`scenario.${scenario}`);
@@ -97,6 +106,7 @@ function showSensors() {
 let app = null;
 function onApp(next) {
   app = next;
+  useLanguage(app.language);
   for (const { scenario, button } of scenarios) {
     button.ariaPressed = String(app.source?.kind === "simulator" && app.source.scenario === scenario);
   }
@@ -105,35 +115,9 @@ function onApp(next) {
   $("overlay-show").checked = app.overlay_visible;
   $("overlay-edit").textContent = t(app.overlay_editing ? "overlay_done" : "overlay_edit");
   $("overlay-edit").ariaPressed = String(app.overlay_editing);
-  $("hotkey-text").textContent = t(app.hotkey_failed ? "overlay_hotkey_failed" : "overlay_hotkey");
   $("version").textContent = app.version;
   onOptions(app);
 }
-
-/** A field that is being typed into is left alone. */
-function setField(input, value) {
-  if (input !== document.activeElement) input.value = value;
-}
-const maxBy = [...document.querySelectorAll("[name=max-by]")];
-function onOptions({ max_hr, max_bpm, record }) {
-  for (const radio of maxBy) radio.checked = radio.value === max_hr.by;
-  $("age").disabled = max_hr.by !== "age";
-  $("own-max").disabled = max_hr.by !== "own";
-  setField($("age"), max_hr.age ?? ($("age").value || 30));
-  setField($("own-max"), max_hr.bpm ?? ($("own-max").value || max_bpm));
-  $("max-hr").textContent = `${t("options.max")} ${max_bpm} ${t("bpm")}`;
-  $("record").checked = record;
-}
-function saveMaxHr() {
-  const by = maxBy.find((radio) => radio.checked).value;
-  const input = $(by === "age" ? "age" : "own-max");
-  // A half-typed number is not a setting yet.
-  if (!input.checkValidity() || !input.value) return;
-  const value = Math.round(Number(input.value));
-  invoke("set_max_hr", { maxHr: by === "age" ? { by, age: value } : { by, bpm: value } });
-}
-for (const input of [...maxBy, $("age"), $("own-max")]) input.addEventListener("input", saveMaxHr);
-$("record").addEventListener("change", (e) => invoke("set_recording", { on: e.target.checked }));
 
 function onServer(server) {
   $("obs-link").textContent = server.port ? `http://127.0.0.1:${server.port}/` : "…";
@@ -163,7 +147,7 @@ $("overlay-reset").addEventListener("click", () => invoke("reset_overlay"));
 
 // Later than this file, because the statistics are in the next one.
 addEventListener("DOMContentLoaded", async () => {
-  openTab("sensor");
+  openTab(sessionStorage.getItem("tab") ?? "sensor");
   await event.listen("heart", ({ payload }) => onHeart(payload));
   await event.listen("app", ({ payload }) => onApp(payload));
   await event.listen("search", ({ payload }) => onSearch(payload));

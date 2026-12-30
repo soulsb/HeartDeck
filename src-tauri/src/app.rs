@@ -2,7 +2,7 @@
 
 use std::{
     ffi::OsStr,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -13,20 +13,27 @@ use std::{
 use heartdeck_core::{
     ble::{radio::SystemRadio, Search},
     engine::Engine,
+    logfile,
     server::{Server, ServerStatus},
     session::{self, Recorder, SessionDetails, SessionInfo},
-    settings::{Overlay, Settings, Source, Store, DEFAULT_SIZE},
+    settings::{Hotkeys, Language, Overlay, Settings, Source, Store, DEFAULT_SIZE},
     state::HrState,
     themes::{Look, ThemeInfo, Themes, View, Views},
     zones::MaxHr,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::watch;
 
-use crate::overlay;
+use crate::{hotkeys, overlay, tray};
+
+pub const NO_HOTKEYS: Hotkeys = Hotkeys {
+    edit: String::new(),
+    toggle: String::new(),
+};
 
 pub struct App {
     store: Mutex<Store>,
@@ -37,7 +44,10 @@ pub struct App {
     views: watch::Sender<Views>,
     obs_view: watch::Sender<View>,
     editing: AtomicBool,
-    hotkey_failed: AtomicBool,
+    autostart: AtomicBool,
+    hotkey_errors: Mutex<Hotkeys>,
+    exclusive_game: AtomicBool,
+    config_dir: PathBuf,
 }
 
 /// Everything the interface shows except the heart rate itself.
@@ -47,7 +57,16 @@ pub struct Snapshot {
     source: Option<Source>,
     overlay_visible: bool,
     overlay_editing: bool,
-    hotkey_failed: bool,
+    hotkeys: Hotkeys,
+    /// Why a combination does not work; empty when it does.
+    hotkey_errors: Hotkeys,
+    /// A game that no overlay can be drawn above was seen since the start.
+    exclusive_game: bool,
+    language: Language,
+    language_chosen: Option<Language>,
+    autostart: bool,
+    close_to_tray: bool,
+    onboarded: bool,
     heart: HrState,
     search: Search,
     server: ServerStatus,
@@ -78,7 +97,10 @@ impl App {
             recorder: Mutex::new(recorder),
             server: Mutex::new(Server::default()),
             editing: AtomicBool::new(false),
-            hotkey_failed: AtomicBool::new(false),
+            autostart: AtomicBool::new(false),
+            hotkey_errors: Mutex::new(NO_HOTKEYS),
+            exclusive_game: AtomicBool::new(false),
+            config_dir: config_dir.into(),
         }
     }
 
@@ -96,7 +118,7 @@ impl App {
 
     pub fn record(&self, state: &HrState) {
         if let Err(error) = self.recorder().feed(state) {
-            eprintln!("the session is not recorded: {error}");
+            log::warn!("the session is not recorded: {error}");
         }
     }
 
@@ -108,8 +130,32 @@ impl App {
         self.editing.load(Ordering::Relaxed)
     }
 
-    pub fn hotkey_failed(&self) {
-        self.hotkey_failed.store(true, Ordering::Relaxed);
+    pub fn set_hotkey_errors(&self, handle: &AppHandle, errors: Hotkeys) {
+        *self.hotkey_errors.lock().unwrap() = errors;
+        self.announce(handle);
+    }
+
+    pub fn set_autostart(&self, on: bool) {
+        self.autostart.store(on, Ordering::Relaxed);
+    }
+
+    #[cfg(windows)]
+    pub fn saw_exclusive_game(&self, handle: &AppHandle) {
+        if !self.exclusive_game.swap(true, Ordering::Relaxed) {
+            log::info!("a game in exclusive full screen was seen");
+            self.announce(handle);
+        }
+    }
+
+    pub fn language(&self) -> Language {
+        self.settings().language.unwrap_or_else(|| {
+            let system = sys_locale::get_locale().unwrap_or_default().to_lowercase();
+            // Where many people read Russian even if the system has another language.
+            match system.get(..2) {
+                Some("ru" | "be" | "kk" | "ky") => Language::Ru,
+                _ => Language::En,
+            }
+        })
     }
 
     pub fn subscribe_server(&self) -> watch::Receiver<ServerStatus> {
@@ -147,16 +193,17 @@ impl App {
         }
     }
 
-    fn update(&self, handle: &AppHandle, change: impl FnOnce(&mut Settings)) {
+    pub fn update(&self, handle: &AppHandle, change: impl FnOnce(&mut Settings)) {
         let saved = self.store.lock().unwrap().update(change);
         if let Err(error) = saved {
-            eprintln!("settings were not saved: {error}");
+            log::warn!("settings were not saved: {error}");
         }
         self.announce(handle);
     }
 
     fn announce(&self, handle: &AppHandle) {
         let _ = handle.emit("app", self.snapshot());
+        tray::refresh(handle, self);
     }
 
     fn snapshot(&self) -> Snapshot {
@@ -167,7 +214,14 @@ impl App {
             source: settings.source,
             overlay_visible: settings.overlay.visible,
             overlay_editing: self.editing(),
-            hotkey_failed: self.hotkey_failed.load(Ordering::Relaxed),
+            hotkeys: settings.hotkeys,
+            hotkey_errors: self.hotkey_errors.lock().unwrap().clone(),
+            exclusive_game: self.exclusive_game.load(Ordering::Relaxed),
+            language: self.language(),
+            language_chosen: settings.language,
+            autostart: self.autostart.load(Ordering::Relaxed),
+            close_to_tray: settings.close_to_tray,
+            onboarded: settings.onboarded,
             heart: engine.subscribe().borrow().clone(),
             search: engine.subscribe_search().borrow().clone(),
             server: self.subscribe_server().borrow().clone(),
@@ -189,6 +243,14 @@ impl App {
         }
         overlay::set_editing(handle, editing);
         self.update(handle, |s| s.overlay.visible |= editing);
+    }
+
+    pub fn show_overlay(&self, handle: &AppHandle, visible: bool) {
+        if !visible && self.editing() {
+            self.set_editing(handle, false);
+        }
+        overlay::set_visible(handle, visible);
+        self.update(handle, |s| s.overlay.visible = visible);
     }
 
     /// Remembers where the user left the overlay. Outside the edit mode it cannot have moved.
@@ -224,7 +286,7 @@ fn open_with_system(target: impl AsRef<OsStr>) {
         "xdg-open"
     };
     if let Err(error) = Command::new(program).arg(target).spawn() {
-        eprintln!("the system did not open it: {error}");
+        log::warn!("the system did not open it: {error}");
     }
 }
 
@@ -310,11 +372,7 @@ pub fn change_port(app: State<'_, App>) {
 
 #[tauri::command]
 pub fn show_overlay(handle: AppHandle, app: State<'_, App>, visible: bool) {
-    if !visible && app.editing() {
-        app.set_editing(&handle, false);
-    }
-    overlay::set_visible(&handle, visible);
-    app.update(&handle, |s| s.overlay.visible = visible);
+    app.show_overlay(&handle, visible);
 }
 
 #[tauri::command]
@@ -407,6 +465,69 @@ pub fn export_session(
         &format!("HeartDeck {}.csv", session::file_time(id)),
         "csv",
         &csv,
+    )
+}
+
+/// Stops the hotkeys while the user presses a new combination, so that it reaches the page.
+#[tauri::command]
+pub fn pause_hotkeys(handle: AppHandle, on: bool) {
+    if on {
+        hotkeys::pause(&handle);
+    } else {
+        hotkeys::apply(&handle);
+    }
+}
+
+#[tauri::command]
+pub fn set_hotkeys(handle: AppHandle, app: State<'_, App>, hotkeys: Hotkeys) {
+    app.update(&handle, |s| s.hotkeys = hotkeys);
+    crate::hotkeys::apply(&handle);
+}
+
+#[tauri::command]
+pub fn set_language(handle: AppHandle, app: State<'_, App>, language: Option<Language>) {
+    app.update(&handle, |s| s.language = language);
+}
+
+#[tauri::command]
+pub fn set_close_to_tray(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.update(&handle, |s| s.close_to_tray = on);
+}
+
+#[tauri::command]
+pub fn set_onboarded(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.update(&handle, |s| s.onboarded = on);
+}
+
+#[tauri::command(async)]
+pub fn set_autostart(handle: AppHandle, app: State<'_, App>, on: bool) -> Result<(), String> {
+    let launcher = handle.autolaunch();
+    let result = if on {
+        launcher.enable()
+    } else {
+        launcher.disable()
+    };
+    app.set_autostart(launcher.is_enabled().unwrap_or(false));
+    app.announce(&handle);
+    result.map_err(|e| {
+        log::warn!("autostart was not changed: {e}");
+        e.to_string()
+    })
+}
+
+/// Errors of the pages end up in the same log as errors of the program.
+#[tauri::command]
+pub fn log_error(message: String) {
+    log::error!("page: {}", message.chars().take(2000).collect::<String>());
+}
+
+#[tauri::command(async)]
+pub fn save_log(handle: AppHandle, app: State<'_, App>) -> Result<bool, String> {
+    save_as(
+        &handle,
+        "HeartDeck log.txt",
+        "txt",
+        &logfile::collect(&app.config_dir),
     )
 }
 

@@ -47,6 +47,7 @@ async function inWindow() {
     refresh();
   };
   const onApp = (app) => {
+    useLanguage(app.language);
     editing = app.overlay_editing;
     refresh();
   };

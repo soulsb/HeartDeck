@@ -1,15 +1,43 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod hotkeys;
 mod overlay;
+mod tray;
 
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Mutex};
 
 use app::App;
+use heartdeck_core::{logfile::LogFile, state::Status};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tokio::sync::watch;
+
+/// Argument of the start together with the system.
+const HIDDEN: &str = "--hidden";
+
+/// Games in exclusive full screen own the whole picture, so nothing can be drawn above them.
+/// Windows tells when there is one, and the interface can then say what to do.
+#[cfg(windows)]
+fn watch_for_exclusive_games(handle: &AppHandle) {
+    use windows_sys::Win32::UI::Shell::{
+        SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN,
+    };
+
+    let handle = handle.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let mut state = 0;
+        // SAFETY: the function only writes to the given variable.
+        let result = unsafe { SHQueryUserNotificationState(&mut state) };
+        let app = handle.state::<App>();
+        if result == 0 && state == QUNS_RUNNING_D3D_FULL_SCREEN && app.settings().overlay.visible {
+            app.saw_exclusive_game(&handle);
+            return;
+        }
+    });
+}
 
 /// Sends every new value to the windows. Values that come faster than they are sent are skipped.
 fn forward<T>(
@@ -34,11 +62,12 @@ fn main() {
     let builder = tauri::Builder::default()
         // Must be the first plugin: a second launch only brings the running window forward.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            tray::show_main(app)
         }))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec![HIDDEN]),
+        ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build());
@@ -70,6 +99,14 @@ fn main() {
             app::delete_session,
             app::delete_sessions,
             app::export_session,
+            app::pause_hotkeys,
+            app::set_hotkeys,
+            app::set_language,
+            app::set_close_to_tray,
+            app::set_onboarded,
+            app::set_autostart,
+            app::log_error,
+            app::save_log,
         ])
         .setup(|tauri_app| {
             let handle = tauri_app.handle();
@@ -78,6 +115,13 @@ fn main() {
                 Some(dir) => PathBuf::from(dir),
                 None => handle.path().app_config_dir()?,
             };
+            LogFile::new(&dir).install();
+            log::info!(
+                "HeartDeck {} on {} {}",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            );
             let state = App::new(&dir);
             let settings = state.settings();
             let heart = state.engine().subscribe();
@@ -88,24 +132,29 @@ fn main() {
 
             overlay::create(handle, &settings.overlay)?;
 
-            let edit = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyH);
-            let registered = handle
-                .global_shortcut()
-                .on_shortcut(edit, |handle, _, event| {
-                    if event.state == ShortcutState::Pressed {
-                        let app = handle.state::<App>();
-                        app.set_editing(handle, !app.editing());
-                    }
-                });
-            if let Err(error) = registered {
-                eprintln!("the overlay hotkey is taken: {error}");
-                handle.state::<App>().hotkey_failed();
+            tray::create(handle)?;
+            hotkeys::apply(handle);
+            let app = handle.state::<App>();
+            app.set_autostart(handle.autolaunch().is_enabled().unwrap_or(false));
+            #[cfg(windows)]
+            watch_for_exclusive_games(handle);
+            // Started together with the system, HeartDeck does not get in the way.
+            if !(tray::AVAILABLE && std::env::args().any(|arg| arg == HIDDEN)) {
+                tray::show_main(handle);
             }
 
             handle.state::<App>().engine().set_source(settings.source);
             handle.state::<App>().start_server(settings.port, None);
-            forward(handle, "heart", heart, |handle, state| {
-                handle.state::<App>().record(state)
+            forward(handle, "heart", heart, {
+                let last = Mutex::new(Status::Idle);
+                move |handle, state| {
+                    handle.state::<App>().record(state);
+                    let mut last = last.lock().unwrap();
+                    if *last != state.status {
+                        log::info!("sensor: {:?}, was {last:?}", state.status);
+                        *last = state.status;
+                    }
+                }
             });
             forward(handle, "search", search, |_, _| {});
             forward(handle, "views", views, |_, _| {});
@@ -115,17 +164,32 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // The overlay has no close button of its own, so it must not outlive the main window.
-            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
-                window.app_handle().exit(0);
+            if window.label() != "main" {
+                return;
+            }
+            let handle = window.app_handle();
+            match event {
+                WindowEvent::CloseRequested { api, .. }
+                    if tray::AVAILABLE && handle.state::<App>().settings().close_to_tray =>
+                {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+                // The overlay has no close button of its own, so it must not outlive the main window.
+                WindowEvent::Destroyed => handle.exit(0),
+                _ => {}
             }
         })
         .build(tauri::generate_context!())
         .expect("failed to start HeartDeck")
-        .run(|handle, event| {
-            if let RunEvent::ExitRequested { .. } = event {
+        .run(|handle, event| match event {
+            RunEvent::ExitRequested { .. } => {
                 handle.state::<App>().save_geometry(handle);
                 handle.state::<App>().recorder().finish();
             }
+            // A click on the icon in the Dock.
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => tray::show_main(handle),
+            _ => {}
         });
 }

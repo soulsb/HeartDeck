@@ -16,6 +16,17 @@
       </div>
     </header>
 
+    <div id="guide" hidden>
+      <p class="quiet" id="guide-step"></p>
+      <h1 id="guide-title"></h1>
+      <p id="guide-text"></p>
+      <div class="row">
+        <button id="guide-back" data-t="guide.back"></button>
+        <button id="guide-next" class="primary"></button>
+        <button id="guide-skip" class="link" data-t="guide.skip"></button>
+      </div>
+    </div>
+
     <div id="tabs" role="tablist">
       <button role="tab" id="tab-sensor" aria-controls="sensor" data-t="tab.sensor"></button>
       <button role="tab" id="tab-overlay" aria-controls="overlay" data-t="tab.overlay"></button>
@@ -42,8 +53,18 @@
           <button id="overlay-edit"></button>
           <button id="overlay-reset" data-t="overlay_reset"></button>
         </div>
-        <p class="quiet"><span id="hotkey-text"></span> <kbd id="hotkey"></kbd></p>
-        <p class="quiet" data-t="overlay_note"></p>
+        <p id="hotkey-hint" class="quiet"><span data-t="overlay_hotkey"></span> <kbd id="hotkey"></kbd></p>
+        <p id="exclusive" class="notice" role="status" hidden data-t="help.exclusive"></p>
+        <details id="invisible">
+          <summary data-t="help.title"></summary>
+          <ol>
+            <li data-t="help.borderless"></li>
+            <li data-t="help.shown"></li>
+            <li data-t="help.corner"></li>
+            <li data-t="help.admin" data-system="windows"></li>
+            <li data-t="help.obs"></li>
+          </ol>
+        </details>
         <div class="look" data-place="overlay"></div>
       </section>
 
@@ -87,6 +108,23 @@
       </section>
 
       <section id="options" role="tabpanel" aria-labelledby="tab-options">
+        <h2 data-t="options.program"></h2>
+        <div class="fields">
+          <label><span data-t="options.language"></span>
+            <select id="language">
+              <option value="" data-t="options.system"></option>
+              <option value="ru">Русский</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="autostart" /> <span data-t="options.autostart"></span></label>
+        <label class="check"><input type="checkbox" id="close-to-tray" /> <span id="close-to-tray-text"></span></label>
+
+        <h2 data-t="options.hotkeys"></h2>
+        <p class="quiet" data-t="options.hotkeys_note"></p>
+        <ul id="hotkeys" class="list"></ul>
+
         <h2 data-t="options.zones"></h2>
         <p class="quiet" data-t="options.zones_note"></p>
         <div class="row">
@@ -101,6 +139,13 @@
         <h2 data-t="options.history"></h2>
         <label class="check"><input type="checkbox" id="record" /> <span data-t="options.record"></span></label>
         <p class="quiet" data-t="options.record_note"></p>
+
+        <h2 data-t="options.help"></h2>
+        <div class="row">
+          <button id="save-log" data-t="options.save_log"></button>
+          <button id="guide-again" data-t="options.guide"></button>
+        </div>
+        <p id="log-note" class="quiet" role="status" data-t="options.log_note"></p>
       </section>
     </main>
 
@@ -145,6 +190,7 @@
     <script src="overlay/stage.js"></script>
     <script src="look.js"></script>
     <script src="main.js"></script>
+    <script src="options.js"></script>
     <script src="stats.js"></script>
   </body>
 </html>

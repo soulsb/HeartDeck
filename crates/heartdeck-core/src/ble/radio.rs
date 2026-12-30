@@ -100,7 +100,7 @@ impl SystemRadio {
                 *start = Start::Not;
                 if let Ok(Err(error)) = other {
                     if !self.failure_logged.swap(true, Ordering::Relaxed) {
-                        eprintln!("Bluetooth did not start: {error}");
+                        log::warn!("Bluetooth did not start: {error}");
                     }
                 }
                 Err(Availability::NoAdapter)
@@ -250,7 +250,7 @@ async fn watch_adapter(adapter: Adapter, mut scans: watch::Receiver<usize>, seen
 
 async fn open(adapter: &Adapter, peripheral: &Peripheral) -> Result<Link, ConnectError> {
     let failed = |error: btleplug::Error| {
-        eprintln!("the sensor did not connect: {error}");
+        log::warn!("the sensor did not connect: {error}");
         ConnectError::Failed
     };
     let mut central = adapter.events().await.map_err(failed)?;

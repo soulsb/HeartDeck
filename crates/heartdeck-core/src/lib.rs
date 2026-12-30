@@ -4,6 +4,7 @@
 pub mod ble;
 pub mod engine;
 pub mod hrs;
+pub mod logfile;
 pub mod server;
 pub mod session;
 pub mod settings;

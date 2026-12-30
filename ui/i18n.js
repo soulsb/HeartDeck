@@ -3,6 +3,28 @@
 // The system language decides until the user picks one in the settings.
 const TEXT = {
   ru: {
+    guide: {
+      step: "Шаг {n} из 3",
+      back: "Назад",
+      next: "Дальше",
+      done: "Готово",
+      skip: "Пропустить",
+      1: "Подключи датчик",
+      text1: "Надень датчик и нажми «Найти датчик». Если его нет под рукой, включи симулятор: пульс будет придуманный, но всё остальное настоящее.",
+      2: "Поставь окно на место",
+      text2: "Пульс уже виден в углу экрана. Нажми «Передвинуть и растянуть», перетащи его куда удобно и нажми «Готово».",
+      3: "Добавь пульс в стрим",
+      text3: "Если ведёшь стрим, скопируй ссылку и добавь её в OBS как источник «Браузер». Если нет, просто нажми «Готово».",
+    },
+    help: {
+      title: "Окно не видно в игре?",
+      borderless: "Включи в настройках графики игры режим «без рамки» (borderless) или «в окне». В обычном полноэкранном режиме игра забирает экран целиком, и окно поверх неё показать нельзя.",
+      shown: "Проверь, что вверху стоит галочка «Показывать окно».",
+      corner: "Нажми «Вернуть в угол»: окно могло остаться на отключённом мониторе.",
+      admin: "Если игра запущена от имени администратора и не реагирует на горячие клавиши, запусти так же и HeartDeck.",
+      obs: "Зрители стрима увидят пульс в любом случае, если добавить его в OBS ссылкой.",
+      exclusive: "Недавно была запущена игра в полноэкранном режиме, в котором окно с пульсом не видно. Включи в настройках игры режим «без рамки».",
+    },
     zone: { 1: "Покой", 2: "Лёгкая", 3: "Средняя", 4: "Высокая", 5: "Предельная" },
     stats: {
       empty: "Здесь появится первая сессия. Запись начинается сама, когда идёт пульс с датчика. Симулятор и попытки короче 30 секунд не сохраняются.",
@@ -30,6 +52,28 @@ const TEXT = {
       s: "с",
     },
     options: {
+      program: "Программа",
+      language: "Язык",
+      system: "Как в системе",
+      autostart: "Запускать вместе с системой, без окна настроек",
+      tray: "При закрытии окна продолжать работать в трее, рядом с часами",
+      menu_bar: "При закрытии окна продолжать работать в строке меню",
+      hotkeys: "Горячие клавиши",
+      hotkeys_note: "Работают и в игре.",
+      edit: "Передвинуть окно и закончить",
+      toggle: "Показать или скрыть окно",
+      change: "Изменить",
+      press: "Нажми сочетание…",
+      clear: "Убрать",
+      none: "нет",
+      taken: "Занято другой программой",
+      modifier: "Нужна клавиша Ctrl или Alt",
+      same: "Уже используется для другого действия",
+      help: "Помощь",
+      save_log: "Сохранить журнал ошибок",
+      guide: "Показать первые шаги",
+      log_note: "Журнал пригодится, если писать об ошибке. Пульса и названия датчика в нём нет.",
+      log_saved: "Журнал сохранён.",
       zones: "Зоны пульса",
       zones_note: "Пять зон считаются от максимального пульса. Они видны в статистике и в неоновой теме.",
       age: "По возрасту, лет:",
@@ -105,8 +149,6 @@ const TEXT = {
     overlay_done: "Готово",
     overlay_reset: "Вернуть в угол",
     overlay_hotkey: "Включить и закончить настройку можно прямо в игре:",
-    overlay_hotkey_failed: "Эту комбинацию уже заняла другая программа, пользуйся кнопкой:",
-    overlay_note: "Игра должна работать в режиме «без рамки» или в окне. Клики проходят сквозь окно в игру.",
     obs: "Источник для OBS",
     obs_copy: "Скопировать ссылку",
     obs_copied: "Скопировано",
@@ -118,6 +160,28 @@ const TEXT = {
     drag: "Тащи, угол тяни",
   },
   en: {
+    guide: {
+      step: "Step {n} of 3",
+      back: "Back",
+      next: "Next",
+      done: "Done",
+      skip: "Skip",
+      1: "Connect your sensor",
+      text1: "Put the sensor on and press Find a sensor. If you do not have it here, turn on the simulator: the heart rate is made up, everything else is real.",
+      2: "Put the overlay in its place",
+      text2: "The heart rate is already in the corner of the screen. Press Move and resize, drag it where you like and press Done.",
+      3: "Add the heart rate to your stream",
+      text3: "If you stream, copy the link and add it to OBS as a Browser source. If you do not, just press Done.",
+    },
+    help: {
+      title: "Cannot see the overlay in the game?",
+      borderless: "Choose borderless or windowed mode in the graphics settings of the game. In ordinary full screen the game owns the whole screen and nothing can be shown above it.",
+      shown: "Check that Show the overlay is on above.",
+      corner: "Press Back to the corner: the overlay may be on a screen that is no longer connected.",
+      admin: "If the game runs as administrator and does not react to the hotkeys, run HeartDeck as administrator too.",
+      obs: "Your viewers see the heart rate in any case if you add it to OBS by the link.",
+      exclusive: "A game was running in a full screen mode that hides the overlay. Choose borderless mode in the settings of the game.",
+    },
     zone: { 1: "Rest", 2: "Light", 3: "Moderate", 4: "Hard", 5: "Maximum" },
     stats: {
       empty: "Your first session will appear here. Recording starts by itself when a sensor sends the heart rate. The simulator and tries shorter than 30 seconds are not saved.",
@@ -145,6 +209,28 @@ const TEXT = {
       s: "s",
     },
     options: {
+      program: "Program",
+      language: "Language",
+      system: "Same as the system",
+      autostart: "Start together with the system, without the settings window",
+      tray: "Keep running in the tray when the window is closed",
+      menu_bar: "Keep running in the menu bar when the window is closed",
+      hotkeys: "Hotkeys",
+      hotkeys_note: "They work inside games too.",
+      edit: "Move the overlay and finish",
+      toggle: "Show or hide the overlay",
+      change: "Change",
+      press: "Press the keys…",
+      clear: "Remove",
+      none: "none",
+      taken: "Taken by another program",
+      modifier: "Ctrl or Alt is needed",
+      same: "Already used for another action",
+      help: "Help",
+      save_log: "Save the error log",
+      guide: "Show the first steps",
+      log_note: "The log helps when you report a problem. It has no heart rate and no sensor name in it.",
+      log_saved: "The log is saved.",
       zones: "Heart rate zones",
       zones_note: "The five zones are shares of the maximum heart rate. They are used in the statistics and in the neon theme.",
       age: "By age, years:",
@@ -220,8 +306,6 @@ const TEXT = {
     overlay_done: "Done",
     overlay_reset: "Back to the corner",
     overlay_hotkey: "Start and finish arranging right inside the game:",
-    overlay_hotkey_failed: "Another program already uses this shortcut, use the button instead:",
-    overlay_note: "Run the game in borderless or windowed mode. Clicks go through the overlay to the game.",
     obs: "OBS source",
     obs_copy: "Copy the link",
     obs_copied: "Copied",
@@ -241,6 +325,15 @@ const LANG = chosen === "ru" || chosen === "en" ? chosen : /^(ru|be|kk|ky)\b/i.t
 /** `t("status.idle")`; missing text gives an empty string. */
 function t(path) {
   return path.split(".").reduce((node, key) => node?.[key], TEXT[LANG]) ?? "";
+}
+
+/** Takes over the language chosen in the program. The page is drawn anew, so nothing is missed. */
+function useLanguage(language) {
+  // The second check stops an endless reload if the browser did not keep the choice.
+  if (language === LANG || sessionStorage.getItem("language") === language) return;
+  sessionStorage.setItem("language", language);
+  localStorage.setItem("language", language);
+  location.reload();
 }
 
 /** Fills the texts of static elements. */

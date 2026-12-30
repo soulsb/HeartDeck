@@ -10,8 +10,11 @@ tauri-build = "2"
 
 [dependencies]
 heartdeck-core = { path = "../crates/heartdeck-core" }
+log = "0.4"
 serde = { version = "1", features = ["derive"] }
-tauri = { version = "2.13", features = ["macos-private-api"] }
+tauri = { version = "2.13", features = ["macos-private-api", "tray-icon"] }
+sys-locale = "0.3"
+tauri-plugin-autostart = "2"
 tauri-plugin-clipboard-manager = "2.4"
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2.4"
@@ -20,3 +23,6 @@ tokio = { version = "1", features = ["sync"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-nspanel = "2.1.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }

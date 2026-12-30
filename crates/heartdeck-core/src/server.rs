@@ -106,7 +106,7 @@ async fn run(port: Option<u16>, avoid: Option<u16>, feed: Feed) {
         s.busy = false;
     });
     if let Err(error) = axum::serve(listener, router(feed)).await {
-        eprintln!("the OBS page stopped: {error}");
+        log::warn!("the OBS page stopped: {error}");
     }
 }
 

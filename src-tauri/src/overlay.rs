@@ -160,7 +160,7 @@ mod macos {
         let panel = window.to_panel::<OverlayPanel>()?;
         panel.set_level(PanelLevel::ScreenSaver.value());
         if let Err(error) = panel.add_style_mask(StyleMask::empty().nonactivating_panel().into()) {
-            eprintln!("the overlay may take focus: {error:?}");
+            log::warn!("the overlay may take focus: {error:?}");
         }
         panel.set_collection_behavior(
             CollectionBehavior::new()
