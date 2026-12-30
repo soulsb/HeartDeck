@@ -1,6 +1,9 @@
 name: build
 on:
   push:
+    # Tags are built by release.yml, which calls this file.
+    branches: ["**"]
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read

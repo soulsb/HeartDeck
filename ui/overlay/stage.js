@@ -40,7 +40,7 @@ function copySafely(from, to) {
 /** One heartbeat of a cardiogram: `phase` from 0 to 1, result about -0.25 to 1. */
 function heartbeat(phase) {
   const wave = (at, width, height) => height * Math.exp(-(((phase - at) / width) ** 2));
-  return wave(0.18, 0.035, 0.12) - wave(0.27, 0.012, 0.15) + wave(0.3, 0.014, 1) - wave(0.335, 0.014, 0.25) + wave(0.55, 0.06, 0.22);
+  return wave(0.18, 0.035, 0.12) - wave(0.255, 0.012, 0.15) + wave(0.3, 0.02, 1) - wave(0.345, 0.014, 0.25) + wave(0.55, 0.06, 0.22);
 }
 
 class Stage {
@@ -144,14 +144,21 @@ class Stage {
   trace() {
     const SECONDS = 4;
     const RATE = 30;
+    // Pictures come at uneven times. Samples do not, otherwise the sharp peak would be cut.
+    const STEP = 5;
+    const COUNT = (SECONDS * 1000) / STEP;
     const live = Boolean(this.state?.bpm);
-    const phase = live ? ((performance.now() - (this.lastBeat ?? 0)) * this.state.bpm) / 60000 : 0;
-    // Several points per picture, otherwise the sharp peak would be missed.
-    const step = live ? this.state.bpm / 60 / RATE / 4 : 0;
+    const now = performance.now();
+    const samples = [];
+    this.sampled = Math.max(this.sampled ?? 0, now - SECONDS * 1000);
+    for (; this.sampled < now; this.sampled += STEP) {
+      const phase = ((this.sampled - (this.lastBeat ?? 0)) * (this.state?.bpm ?? 0)) / 60000;
+      samples.push(live && phase >= 0 ? heartbeat(Math.min(1, phase)) : 0);
+    }
     let moving = live;
     for (const { canvas, points } of this.traces) {
-      for (let i = 3; i >= 0; i--) points.push(live ? heartbeat(Math.min(1, Math.max(0, phase - i * step))) : 0);
-      points.splice(0, points.length - SECONDS * RATE * 4);
+      points.push(...samples);
+      points.splice(0, points.length - COUNT);
       moving ||= points.some((p) => Math.abs(p) > 0.01);
       const width = (canvas.width = Math.round(canvas.clientWidth * devicePixelRatio));
       const height = (canvas.height = Math.round(canvas.clientHeight * devicePixelRatio));
@@ -163,7 +170,7 @@ class Stage {
       context.lineJoin = context.lineCap = "round";
       context.beginPath();
       points.forEach((value, i) => {
-        const x = width - line - ((points.length - 1 - i) / (SECONDS * RATE * 4)) * (width - 2 * line);
+        const x = width - line - ((points.length - 1 - i) / COUNT) * (width - 2 * line);
         context.lineTo(x, height * 0.78 - value * (height * 0.68));
       });
       context.stroke();

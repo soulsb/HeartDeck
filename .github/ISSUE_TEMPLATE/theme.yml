@@ -1,0 +1,18 @@
+name: Theme / Тема
+description: Share your theme / Поделись своей темой
+labels: [theme]
+body:
+  - type: textarea
+    id: theme
+    attributes:
+      label: Theme / Тема
+      description: Drop a zip with the theme folder and a screenshot here. / Перетащи сюда zip с папкой темы и снимок экрана.
+    validations:
+      required: true
+  - type: checkboxes
+    id: license
+    attributes:
+      label: License / Лицензия
+      options:
+        - label: I made this theme and agree to publish it under the MIT license. / Я сделал эту тему и согласен опубликовать её под лицензией MIT.
+          required: true
