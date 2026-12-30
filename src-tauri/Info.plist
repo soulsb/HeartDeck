@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- macOS stops the program on its first Bluetooth call without this text. -->
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>HeartDeck reads your heart rate from a Bluetooth sensor. / HeartDeck получает пульс с Bluetooth-датчика.</string>
+</dict>
+</plist>

@@ -1,0 +1,132 @@
+# Checks the installed app on a real Windows desktop: a green form stands in for the game,
+# the overlay is started above it, and the screen itself is inspected.
+# Usage: windows.ps1 <path to heartdeck.exe>
+param([Parameter(Mandatory)][string]$Exe)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Native {
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+}
+'@
+$script:failures = 0
+function Check([bool]$ok, [string]$text) {
+  if ($ok) { Write-Host "PASS $text" } else { Write-Host "FAIL $text"; $script:failures++ }
+}
+function Wait([double]$seconds) {
+  $end = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $end) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20 }
+}
+
+$config = Join-Path $env:TEMP 'heartdeck-smoke'
+Remove-Item $config -Recurse -Force -ErrorAction SilentlyContinue
+New-Item $config -ItemType Directory | Out-Null
+@'
+{"source":{"kind":"simulator","scenario":"rest"},
+ "overlay":{"visible":true,"position":[200,200],"size":[300,120]}}
+'@ | Set-Content (Join-Path $config 'settings.json') -Encoding ascii
+$env:HEARTDECK_CONFIG_DIR = $config
+
+# A borderless form over the whole screen: the way games run in "borderless" mode.
+$game = New-Object System.Windows.Forms.Form
+$game.FormBorderStyle = 'None'
+$game.StartPosition = 'Manual'
+$game.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$game.BackColor = [System.Drawing.Color]::FromArgb(0, 180, 50)
+$script:clicks = 0
+$game.Add_MouseDown({ $script:clicks++ })
+Write-Host "screen $($game.Bounds), $([Environment]::OSVersion)"
+
+$game.Show()
+$bitmap = New-Object System.Drawing.Bitmap 300, 120
+$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+function Look {
+  $graphics.CopyFromScreen(200, 200, 0, 0, $bitmap.Size)
+  $script:green = $script:white = $script:red = $script:total = 0
+  for ($y = 0; $y -lt 120; $y += 2) { for ($x = 0; $x -lt 300; $x += 2) {
+    $c = $bitmap.GetPixel($x, $y); $script:total++
+    if ($c.G -gt 128 -and $c.R -lt 110 -and $c.B -lt 128) { $script:green++ }
+    if ([Math]::Min($c.R, [Math]::Min($c.G, $c.B)) -gt 230) { $script:white++ }
+    if ($c.R -gt 200 -and $c.G -lt 128) { $script:red++ }
+  } }
+}
+
+# The first start prepares the web view and is slow on these machines, the others must be quick.
+foreach ($launch in 1..5) {
+  $process = Start-Process $Exe -PassThru
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  $limit = if ($launch -eq 1) { 60 } else { 15 }
+  do {
+    Wait 0.5
+    # The settings window opens in front; this puts the game back over it.
+    $game.TopMost = $true; $game.TopMost = $false
+    Look
+  } until (($white -gt 50 -and $red -gt 50) -or $clock.Elapsed.TotalSeconds -gt $limit)
+  Check ($clock.Elapsed.TotalSeconds -le $limit) "launch ${launch}: the pulse is on screen after $([int]$clock.Elapsed.TotalSeconds) s"
+  Check (-not $process.HasExited) 'the app is running'
+  if ($launch -lt 5) { Stop-Process -Id $process.Id; $process.WaitForExit(); Wait 1 }
+}
+Wait 3
+$game.TopMost = $true; $game.TopMost = $false
+Wait 0.5
+Look
+$stream = New-Object System.IO.MemoryStream
+$bitmap.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
+Write-Host "green $green, white $white, red $red of $total"
+Write-Host "PNG: $([Convert]::ToBase64String($stream.ToArray()))"
+Check ($green -gt 0.4 * $total) 'the background is transparent'
+Check ($white -gt 50 -and $red -gt 50) 'the number and the heart are drawn above the game'
+
+$point = New-Object Native+POINT; $point.X = 350; $point.Y = 260
+Check ([Native]::WindowFromPoint($point) -eq $game.Handle) 'the window under the pointer is the game'
+[Native]::SetCursorPos(350, 260) | Out-Null
+[Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+Wait 1
+Check ($script:clicks -gt 0) 'a click on the overlay reaches the game'
+
+function Hotkey {
+  foreach ($key in 0x11, 0x12, 0x48) { [Native]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }
+  foreach ($key in 0x48, 0x12, 0x11) { [Native]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }
+  Wait 1.5
+}
+function Drag([int]$x, [int]$y, [int]$dx, [int]$dy) {
+  [Native]::SetCursorPos($x, $y) | Out-Null; Wait 0.3
+  [Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Wait 0.5
+  foreach ($step in 1..10) {
+    [Native]::SetCursorPos($x + $dx * $step / 10, $y + $dy * $step / 10) | Out-Null; Wait 0.05
+  }
+  Wait 0.3
+  [Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Wait 0.7
+}
+$script:clicks = 0
+Hotkey
+Drag 260 260 40 100
+Drag 535 415 60 30
+Check ($script:clicks -eq 0) 'in the edit mode clicks stay in the overlay'
+Hotkey
+$saved = (Get-Content (Join-Path $config 'settings.json') -Raw | ConvertFrom-Json).overlay
+Write-Host ($saved | ConvertTo-Json -Compress)
+Check (("" + $saved.position) -eq '240 300') 'the hotkey starts the edit mode, the overlay is dragged and remembered'
+Check ([int]$saved.size[0] -eq 360 -and [int]$saved.size[1] -eq 150) 'the overlay is resized by its corner'
+
+$heart = Invoke-RestMethod 'http://127.0.0.1:47800/api/heart'
+Write-Host ($heart | ConvertTo-Json -Compress)
+Check ($heart.bpm -gt 0) 'the local link gives the heart rate'
+
+# There is no Bluetooth here, but asking for it must not break anything.
+Stop-Process -Id $process.Id; $process.WaitForExit(); Wait 1
+'{"source":{"kind":"bluetooth","id":"none","name":"Smoke test"}}' |
+  Set-Content (Join-Path $config 'settings.json') -Encoding ascii
+$process = Start-Process $Exe -PassThru
+Wait 8
+$status = (Invoke-RestMethod 'http://127.0.0.1:47800/api/heart').status
+Check ($status -eq 'no_adapter') "without an adapter the state is no_adapter (got $status)"
+
+$game.Close()
+if (-not $process.HasExited) { Stop-Process -Id $process.Id }
+exit $script:failures

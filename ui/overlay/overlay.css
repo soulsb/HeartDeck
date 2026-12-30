@@ -1,0 +1,107 @@
+/* Shared by the window above the game and by the OBS page. The page itself is always
+   transparent, the size comes from whoever shows it. */
+:root {
+  --heart: #ff3b52;
+  --text: #fff;
+  --outline: #10131a;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: "Segoe UI", -apple-system, system-ui, sans-serif;
+  color: var(--text);
+}
+
+#pulse {
+  display: flex;
+  align-items: center;
+  gap: 0.18em;
+  font-size: min(78vh, 32vw);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* An outline keeps the number readable on both snow and caves. It is made of shadows because
+   `paint-order` for text is missing in the browser of older OBS versions. */
+#bpm {
+  min-width: 1.7em;
+}
+#bpm, #caption {
+  text-shadow:
+    0.050em 0.000em 0 var(--outline),
+    0.043em 0.025em 0 var(--outline),
+    0.025em 0.043em 0 var(--outline),
+    0.000em 0.050em 0 var(--outline),
+    -0.025em 0.043em 0 var(--outline),
+    -0.043em 0.025em 0 var(--outline),
+    -0.050em 0.000em 0 var(--outline),
+    -0.043em -0.025em 0 var(--outline),
+    -0.025em -0.043em 0 var(--outline),
+    -0.000em -0.050em 0 var(--outline),
+    0.025em -0.043em 0 var(--outline),
+    0.043em -0.025em 0 var(--outline);
+}
+
+#heart {
+  width: 0.82em;
+  height: 0.82em;
+  overflow: visible;
+  fill: var(--heart);
+  stroke: var(--outline);
+  stroke-width: 1.4;
+  paint-order: stroke fill;
+}
+
+#pulse.empty #heart { fill: #8b8f98; }
+#pulse.empty #bpm { color: #d5d8de; }
+
+/* HeartDeck is not running: a stream should not show an empty frame. */
+body.offline #pulse { visibility: hidden; }
+
+#caption {
+  position: absolute;
+  bottom: 2px;
+  margin: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: clamp(9px, 13vh, 18px);
+  font-weight: 600;
+}
+#caption:empty { display: none; }
+body:has(#caption:not(:empty)) #pulse { font-size: min(64vh, 30vw); margin-bottom: 14vh; }
+
+/* Edit mode. */
+body.editing {
+  background: rgb(20 22 28 / 0.72);
+  outline: 2px dashed var(--heart);
+  outline-offset: -2px;
+  cursor: move;
+}
+#grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, var(--heart) 50%);
+}

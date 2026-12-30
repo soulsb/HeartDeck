@@ -1,11 +1,55 @@
 <!doctype html>
-<html lang="ru">
+<html>
   <head>
     <meta charset="utf-8" />
     <title>HeartDeck</title>
+    <link rel="stylesheet" href="main.css" />
   </head>
   <body>
-    <h1>HeartDeck</h1>
-    <p>Пробная сборка / Test build</p>
+    <header>
+      <div id="reading"><strong id="bpm">––</strong> <span data-t="bpm"></span></div>
+      <p id="status" role="status"></p>
+      <p id="hint" class="quiet"></p>
+      <p id="battery" class="quiet" hidden></p>
+      <button id="system-settings" hidden data-t="system_settings"></button>
+    </header>
+
+    <section>
+      <h2 data-t="source"></h2>
+      <h3 data-t="sensor"></h3>
+      <div class="row"><button id="search"></button></div>
+      <p id="search-note" class="quiet" role="status" hidden></p>
+      <ul id="sensors"></ul>
+      <h3 data-t="simulator"></h3>
+      <p class="quiet" data-t="simulator_hint"></p>
+      <div id="scenarios" class="choices"></div>
+      <button id="turn-off" hidden data-t="turn_off"></button>
+    </section>
+
+    <section>
+      <h2 data-t="overlay"></h2>
+      <label><input type="checkbox" id="overlay-show" /> <span data-t="overlay_show"></span></label>
+      <div class="row">
+        <button id="overlay-edit"></button>
+        <button id="overlay-reset" data-t="overlay_reset"></button>
+      </div>
+      <p class="quiet"><span id="hotkey-text"></span> <kbd id="hotkey"></kbd></p>
+      <p class="quiet" data-t="overlay_note"></p>
+    </section>
+
+    <section>
+      <h2 data-t="obs"></h2>
+      <p id="obs-status" role="status"></p>
+      <div class="row">
+        <button id="obs-copy"></button>
+        <button id="obs-port" hidden data-t="obs_port"></button>
+      </div>
+      <p><kbd id="obs-link"></kbd></p>
+      <p class="quiet" data-t="obs_note"></p>
+    </section>
+
+    <footer class="quiet">HeartDeck <span id="version"></span></footer>
+    <script src="i18n.js"></script>
+    <script src="main.js"></script>
   </body>
 </html>

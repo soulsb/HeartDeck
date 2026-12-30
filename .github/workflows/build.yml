@@ -7,7 +7,28 @@ permissions:
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
 jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Intel runner: arm64 runners are often out of capacity.
+        os: [windows-latest, macos-26-intel]
+    name: test-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
   build:
     strategy:
       fail-fast: false
@@ -16,14 +37,15 @@ jobs:
           - name: windows-x64
             os: windows-latest
             args: ""
-            path: src-tauri/target/release/bundle/nsis/*.exe
+            path: target/release/bundle/nsis/*.exe
           - name: macos-universal
-            # Intel runner: arm64 runners are often out of capacity. It still builds both architectures.
+            # The Intel runner builds both architectures.
             os: macos-26-intel
-            args: --target universal-apple-darwin
-            path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            args: --target universal-apple-darwin --bundles app
+            path: target/*.dmg
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -32,10 +54,36 @@ jobs:
           cache: npm
       - if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - run: npm ci
       - run: npm run tauri build -- ${{ matrix.args }}
+      # Tauri's own script writes to a mounted image and then cannot always eject it here
+      # ("Resource busy"), so the image is made from a finished folder.
+      - if: runner.os == 'macOS'
+        run: |
+          mkdir target/dmg
+          cp -R target/universal-apple-darwin/release/bundle/macos/HeartDeck.app target/dmg/
+          ln -s /Applications target/dmg/Applications
+          version=$(node -p "JSON.parse(require('child_process').execSync('cargo metadata --no-deps --format-version 1')).packages[0].version")
+          hdiutil create -volname HeartDeck -srcfolder target/dmg -format UDZO "target/HeartDeck_${version}_universal.dmg"
+          rm -r target/dmg
       - uses: actions/upload-artifact@v7
         with:
           name: heartdeck-${{ matrix.name }}
           path: ${{ matrix.path }}
           if-no-files-found: error
+      # The packaged program is what users run, and some bugs exist only there.
+      - name: Smoke test the installed app
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Start-Process (Get-Item target/release/bundle/nsis/*.exe).FullName -ArgumentList '/S' -Wait
+          ./scripts/smoke/windows.ps1 "$env:LOCALAPPDATA\HeartDeck\heartdeck.exe"
+      - name: Smoke test the installed app
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach target/*.dmg -mountpoint /tmp/heartdeck-dmg -nobrowse
+          cp -R /tmp/heartdeck-dmg/HeartDeck.app /Applications/
+          swift scripts/smoke/macos.swift /Applications/HeartDeck.app

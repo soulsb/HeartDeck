@@ -1,0 +1,65 @@
+# Local API
+
+HeartDeck shares the current heart rate with other programs on the same computer. No account or key is needed, and nothing is available from the network.
+
+The default address is `http://127.0.0.1:47800/`. If the port was taken on the first start, the next free one up to 47819 is used and kept; the exact link is shown in the app.
+
+| Path | What it is |
+| --- | --- |
+| `/` | Transparent page for an OBS Browser source |
+| `/ws` | WebSocket: the current state right after connecting, then every change |
+| `/api/heart` | The current state as one JSON object |
+
+## Message
+
+Both `/ws` and `/api/heart` give the same object:
+
+```json
+{
+  "type": "heart",
+  "version": 1,
+  "status": "connected",
+  "source": "bluetooth",
+  "device": "Polar H10 A1B2C3",
+  "bpm": 72,
+  "rr_ms": [833],
+  "contact": true,
+  "battery": 85,
+  "updated_at": 1798654321000
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `type` | Always `heart`. Skip messages with other types: they may be added later |
+| `version` | Grows only when a change breaks existing readers. New fields do not change it |
+| `status` | See below |
+| `source` | `bluetooth`, `simulator` or `null` |
+| `device` | Sensor name or `null` |
+| `bpm` | Heart rate, or `null` when there is no current value. An old number is never repeated |
+| `rr_ms` | Time between beats from the latest packet, in milliseconds. Empty if the sensor does not send it |
+| `contact` | Whether the sensor feels skin, or `null` if it does not know |
+| `battery` | Percent or `null` |
+| `updated_at` | Unix time in milliseconds of the last change |
+
+`status` is one of `idle`, `searching`, `connecting`, `connected`, `no_contact`, `reconnecting`, `not_found`, `bluetooth_off`, `no_adapter`, `no_permission`, `unsupported`. `bpm` is a number only while it is `connected`.
+
+A program that reads slowly gets the latest state, not every state in between.
+
+## Example
+
+```python
+# pip install websockets
+import asyncio, json, websockets
+
+async def main():
+    async with websockets.connect("ws://127.0.0.1:47800/ws") as ws:
+        async for message in ws:
+            print(json.loads(message)["bpm"])
+
+asyncio.run(main())
+```
+
+## Who can read it
+
+Any program running on this computer can. Web pages cannot: requests and WebSocket connections with a foreign `Origin`, `Host` or `Sec-Fetch-Site` get `403`. Because of that, a browser script on another site or on another local port has to go through its own local program.
