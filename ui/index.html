@@ -11,10 +11,15 @@
       <p id="status" role="status"></p>
       <p id="hint" class="quiet"></p>
       <p id="battery" class="quiet" hidden></p>
+      <button id="system-settings" hidden data-t="system_settings"></button>
     </header>
 
     <section>
       <h2 data-t="source"></h2>
+      <h3 data-t="sensor"></h3>
+      <div class="row"><button id="search"></button></div>
+      <p id="search-note" class="quiet" role="status" hidden></p>
+      <ul id="sensors"></ul>
       <h3 data-t="simulator"></h3>
       <p class="quiet" data-t="simulator_hint"></p>
       <div id="scenarios" class="choices"></div>

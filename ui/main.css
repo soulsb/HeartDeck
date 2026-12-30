@@ -56,3 +56,13 @@ label { display: flex; align-items: center; gap: 8px; }
 input[type="checkbox"] { accent-color: var(--accent); }
 kbd { border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; white-space: nowrap; }
 footer { text-align: center; }
+
+#sensors { list-style: none; margin: 0; padding: 0; }
+#sensors li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+#sensors .name { flex: 1; overflow-wrap: anywhere; }

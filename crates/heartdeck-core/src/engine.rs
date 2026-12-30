@@ -1,9 +1,12 @@
 //! Runs exactly one heart rate source at a time and publishes its state.
 
+use std::sync::Arc;
+
 use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    ble::{self, Radio, Search},
     settings::Source,
     sim,
     state::{HrState, Publisher, SourceKind, Status},
@@ -11,21 +14,50 @@ use crate::{
 
 pub struct Engine {
     runtime: Handle,
+    radio: Arc<dyn Radio>,
     state: watch::Sender<HrState>,
+    search: watch::Sender<Search>,
+    searching: Option<JoinHandle<()>>,
     running: Option<(CancellationToken, JoinHandle<()>)>,
 }
 
 impl Engine {
-    pub fn new(runtime: Handle) -> Self {
+    pub fn new(runtime: Handle, radio: Arc<dyn Radio>) -> Self {
         Self {
             runtime,
+            radio,
             state: watch::Sender::new(HrState::default()),
+            search: watch::Sender::new(Search::default()),
+            searching: None,
             running: None,
         }
     }
 
     pub fn subscribe(&self) -> watch::Receiver<HrState> {
         self.state.subscribe()
+    }
+
+    pub fn subscribe_search(&self) -> watch::Receiver<Search> {
+        self.search.subscribe()
+    }
+
+    /// Looks for sensors for a while. Does not disturb the current source.
+    pub fn set_searching(&mut self, on: bool) {
+        let previous = self.searching.take();
+        if let Some(task) = &previous {
+            task.abort();
+        }
+        let (radio, out) = (self.radio.clone(), self.search.clone());
+        self.searching = Some(self.runtime.spawn(async move {
+            if let Some(task) = previous {
+                let _ = task.await;
+            }
+            if on {
+                ble::search(&*radio, &out).await;
+            } else {
+                out.send_modify(|s| s.active = false);
+            }
+        }));
     }
 
     /// Replaces the current source. The old one is fully stopped before the new one starts,
@@ -38,6 +70,7 @@ impl Engine {
         let publisher = Publisher::new(self.state.clone());
         let cancel = CancellationToken::new();
         let token = cancel.clone();
+        let radio = self.radio.clone();
         let task = self.runtime.spawn(async move {
             if let Some((_, task)) = previous {
                 let _ = task.await;
@@ -51,6 +84,10 @@ impl Engine {
                     publisher.reset(Some(SourceKind::Simulator), None, Status::Connecting);
                     sim::run(scenario, publisher, token).await;
                 }
+                Some(Source::Bluetooth { id, name }) => {
+                    publisher.reset(Some(SourceKind::Bluetooth), Some(name), Status::Searching);
+                    ble::run(&*radio, &id, publisher, token).await;
+                }
             }
         });
         self.running = Some((cancel, task));
@@ -62,11 +99,11 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::sim::Scenario;
+    use crate::{ble::radio::SystemRadio, sim::Scenario};
 
     #[tokio::test(start_paused = true)]
     async fn switching_sources_and_turning_off() {
-        let mut engine = Engine::new(Handle::current());
+        let mut engine = Engine::new(Handle::current(), Arc::new(SystemRadio::default()));
         let mut rx = engine.subscribe();
         assert_eq!(rx.borrow().status, Status::Idle);
 
@@ -87,7 +124,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn dropout_is_visible_and_recovers() {
-        let mut engine = Engine::new(Handle::current());
+        let mut engine = Engine::new(Handle::current(), Arc::new(SystemRadio::default()));
         let mut rx = engine.subscribe();
         engine.set_source(Some(Source::Simulator {
             scenario: Scenario::Dropout,

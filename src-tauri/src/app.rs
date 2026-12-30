@@ -4,11 +4,12 @@ use std::{
     path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard,
     },
 };
 
 use heartdeck_core::{
+    ble::{radio::SystemRadio, Search},
     engine::Engine,
     settings::{Overlay, Settings, Source, Store, DEFAULT_SIZE, MIN_SIZE},
     state::HrState,
@@ -34,13 +35,17 @@ pub struct Snapshot {
     overlay_editing: bool,
     hotkey_failed: bool,
     heart: HrState,
+    search: Search,
 }
 
 impl App {
     pub fn new(config_dir: &Path) -> Self {
         Self {
             store: Mutex::new(Store::open(config_dir)),
-            engine: Mutex::new(Engine::new(tauri::async_runtime::handle().inner().clone())),
+            engine: Mutex::new(Engine::new(
+                tauri::async_runtime::handle().inner().clone(),
+                Arc::new(SystemRadio::default()),
+            )),
             editing: AtomicBool::new(false),
             hotkey_failed: AtomicBool::new(false),
         }
@@ -76,13 +81,15 @@ impl App {
 
     fn snapshot(&self) -> Snapshot {
         let settings = self.settings();
+        let engine = self.engine();
         Snapshot {
             version: env!("CARGO_PKG_VERSION"),
             source: settings.source,
             overlay_visible: settings.overlay.visible,
             overlay_editing: self.editing(),
             hotkey_failed: self.hotkey_failed.load(Ordering::Relaxed),
-            heart: self.engine().subscribe().borrow().clone(),
+            heart: engine.subscribe().borrow().clone(),
+            search: engine.subscribe_search().borrow().clone(),
         }
     }
 
@@ -122,6 +129,29 @@ pub fn snapshot(app: State<'_, App>) -> Snapshot {
 pub fn set_source(handle: AppHandle, app: State<'_, App>, source: Option<Source>) {
     app.engine().set_source(source.clone());
     app.update(&handle, |s| s.source = source);
+}
+
+#[tauri::command]
+pub fn search_sensors(app: State<'_, App>, on: bool) {
+    app.engine().set_searching(on);
+}
+
+/// Opens the system page where Bluetooth is switched on or allowed.
+#[tauri::command]
+pub fn open_bluetooth_settings(permission: bool) {
+    let (program, page) = if cfg!(target_os = "macos") {
+        let page = if permission {
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth"
+        } else {
+            "x-apple.systempreferences:com.apple.BluetoothSettings"
+        };
+        ("open", page)
+    } else {
+        ("explorer.exe", "ms-settings:bluetooth")
+    };
+    if let Err(error) = std::process::Command::new(program).arg(page).spawn() {
+        eprintln!("system settings did not open: {error}");
+    }
 }
 
 #[tauri::command]

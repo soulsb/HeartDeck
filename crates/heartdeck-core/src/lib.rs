@@ -1,6 +1,7 @@
 //! Everything in HeartDeck that does not need a window: decoding sensor packets,
 //! the simulator, the current heart rate state and the settings file.
 
+pub mod ble;
 pub mod engine;
 pub mod hrs;
 pub mod settings;

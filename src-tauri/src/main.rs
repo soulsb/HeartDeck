@@ -6,8 +6,24 @@ mod overlay;
 use std::path::PathBuf;
 
 use app::App;
-use tauri::{Emitter, Manager, RunEvent, WindowEvent};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tokio::sync::watch;
+
+/// Sends every new value to the windows. Values that come faster than they are sent are skipped.
+fn forward<T>(handle: &AppHandle, event: &'static str, mut values: watch::Receiver<T>)
+where
+    T: Clone + Serialize + Send + Sync + 'static,
+{
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        while values.changed().await.is_ok() {
+            let value = values.borrow_and_update().clone();
+            let _ = handle.emit(event, value);
+        }
+    });
+}
 
 fn main() {
     let builder = tauri::Builder::default()
@@ -26,6 +42,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app::snapshot,
             app::set_source,
+            app::search_sensors,
+            app::open_bluetooth_settings,
             app::show_overlay,
             app::edit_overlay,
             app::resize_overlay,
@@ -40,7 +58,8 @@ fn main() {
             };
             let state = App::new(&dir);
             let settings = state.settings();
-            let mut heart = state.engine().subscribe();
+            let heart = state.engine().subscribe();
+            let search = state.engine().subscribe_search();
             tauri_app.manage(state);
 
             overlay::create(handle, &settings.overlay)?;
@@ -60,13 +79,8 @@ fn main() {
             }
 
             handle.state::<App>().engine().set_source(settings.source);
-            let handle = handle.clone();
-            tauri::async_runtime::spawn(async move {
-                while heart.changed().await.is_ok() {
-                    let state = heart.borrow_and_update().clone();
-                    let _ = handle.emit("heart", state);
-                }
-            });
+            forward(handle, "heart", heart);
+            forward(handle, "search", search);
             Ok(())
         })
         .on_window_event(|window, event| {

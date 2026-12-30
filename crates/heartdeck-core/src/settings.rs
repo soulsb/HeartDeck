@@ -16,6 +16,11 @@ pub enum Source {
         #[serde(default)]
         scenario: Scenario,
     },
+    Bluetooth {
+        /// Bluetooth address on Windows and Linux, an identifier made up by the system on macOS.
+        id: String,
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
