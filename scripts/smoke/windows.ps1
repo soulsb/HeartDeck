@@ -118,6 +118,15 @@ $heart = Invoke-RestMethod 'http://127.0.0.1:47800/api/heart'
 Write-Host ($heart | ConvertTo-Json -Compress)
 Check ($heart.bpm -gt 0) 'the local link gives the heart rate'
 
+# There is no Bluetooth here, but asking for it must not break anything.
+Stop-Process -Id $process.Id; $process.WaitForExit(); Wait 1
+'{"source":{"kind":"bluetooth","id":"none","name":"Smoke test"}}' |
+  Set-Content (Join-Path $config 'settings.json') -Encoding ascii
+$process = Start-Process $Exe -PassThru
+Wait 8
+$status = (Invoke-RestMethod 'http://127.0.0.1:47800/api/heart').status
+Check ($status -eq 'no_adapter') "without an adapter the state is no_adapter (got $status)"
+
 $game.Close()
 if (-not $process.HasExited) { Stop-Process -Id $process.Id }
 exit $script:failures

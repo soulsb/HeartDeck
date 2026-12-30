@@ -152,5 +152,14 @@ wait(5)
 check(window.styleMask.contains(.fullScreen), "the game is in its own full screen space")
 inspect("fullscreen")
 
+// There is no Bluetooth here, but this is where macOS stops programs that did not declare its use.
+run("/usr/bin/pkill", ["-x", "heartdeck"])
+wait(2)
+try! #"{"source":{"kind":"bluetooth","id":"none","name":"Smoke test"}}"#
+    .write(toFile: config + "/settings.json", atomically: true, encoding: .utf8)
+run("/usr/bin/open", ["-n", appPath, "--env", "HEARTDECK_CONFIG_DIR=\(config)"])
+wait(10)
+check(run("/bin/sh", ["-c", "curl -sf http://127.0.0.1:47800/api/heart"]) == 0, "the app keeps running when it uses Bluetooth")
+
 run("/usr/bin/pkill", ["-x", "heartdeck"])
 exit(failures == 0 ? 0 : 1)
