@@ -7,7 +7,7 @@ Needs psutil. The web views are separate processes, so they are counted too. On 
 do not belong to the app formally: every WebKit process that appears after the start is taken.
 """
 
-import json, os, platform, subprocess, sys, tempfile, time
+import json, os, platform, re, subprocess, sys, tempfile, time
 
 import psutil
 
@@ -39,12 +39,21 @@ def processor():
     return sum(sum(p.cpu_times()[:2]) for p in processes())
 
 
+def megabytes(process):
+    if platform.system() != "Darwin":
+        return process.memory_full_info().uss / 1024 / 1024
+    # The number of Activity Monitor. psutil sees almost nothing of the WebKit processes.
+    report = subprocess.run(["footprint", str(process.pid)], capture_output=True, text=True).stdout
+    value, unit = re.search(r"Footprint:\s*([\d.]+)\s*([KMG])B", report).groups()
+    return float(value) * {"K": 1 / 1024, "M": 1, "G": 1024}[unit]
+
+
 def memory():
-    return sum(p.memory_full_info().uss for p in processes()) / 1024 / 1024
+    return sum(map(megabytes, processes()))
 
 
 for p in processes():
-    print(f"{p.name():40} {p.memory_full_info().uss / 1024 / 1024:7.1f} MB")
+    print(f"{p.name():40} {megabytes(p):7.1f} MB")
 print(f"{platform.platform()}, {psutil.cpu_count()} logical cores, {minutes:g} min", flush=True)
 started, used, samples = time.time(), processor(), []
 while time.time() - started < minutes * 60:

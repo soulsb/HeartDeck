@@ -85,6 +85,12 @@ Write-Host "PNG: $([Convert]::ToBase64String($stream.ToArray()))"
 Check ($green -gt 0.4 * $total) 'the background is transparent'
 Check ($white -gt 50 -and $red -gt 50) 'the number and the heart are drawn above the game'
 
+# The heart grows and shrinks with every beat. A web view that the system put to sleep would not.
+$sizes = foreach ($i in 1..40) { Look; $red; Wait 0.03 }
+$range = $sizes | Measure-Object -Minimum -Maximum
+Write-Host "red while beating: $($range.Minimum) to $($range.Maximum), different: $(($sizes | Sort-Object -Unique).Count)"
+Check ($range.Maximum -gt 1.05 * $range.Minimum) 'the heart is beating'
+
 $point = New-Object Native+POINT; $point.X = 350; $point.Y = 260
 Check ([Native]::WindowFromPoint($point) -eq $game.Handle) 'the window under the pointer is the game'
 [Native]::SetCursorPos(350, 260) | Out-Null
