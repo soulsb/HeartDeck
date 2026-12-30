@@ -1,0 +1,13 @@
+.panel {
+  display: flex;
+  align-items: center;
+  gap: 0.2em;
+  width: 5.4em;
+  height: 1.35em;
+  padding: 0 0.2em;
+  border-radius: 0.2em;
+  background: rgb(8 12 16 / 0.55);
+}
+.trace { flex: 1; min-width: 0; height: 1.1em; color: var(--color); }
+.bpm { min-width: 1.75em; text-align: right; font-weight: 700; color: var(--text); text-shadow: var(--outline); }
+:host(:not([data-live])) .trace { color: #8b8f98; }

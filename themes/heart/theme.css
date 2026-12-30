@@ -1,0 +1,17 @@
+.line { display: flex; align-items: center; gap: 0.18em; }
+.bpm { min-width: 1.75em; font-weight: 700; color: var(--text); text-shadow: var(--outline); }
+.heart {
+  width: 0.82em;
+  height: 0.82em;
+  overflow: visible;
+  fill: var(--color);
+  stroke: #10131a;
+  stroke-width: 1.4;
+  paint-order: stroke fill;
+  animation: beat 0.28s ease-out;
+}
+@keyframes beat {
+  25% { transform: scale(1.16); }
+}
+:host(:not([data-live])) .heart { fill: #8b8f98; }
+:host(:not([data-live])) .bpm { color: #d5d8de; }

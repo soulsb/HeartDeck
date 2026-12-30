@@ -8,7 +8,7 @@ use std::{net::Ipv4Addr, time::Duration};
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        Request, State,
+        Query, Request, State,
     },
     http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
@@ -16,7 +16,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::{
     net::TcpListener,
     runtime::Handle,
@@ -25,7 +25,7 @@ use tokio::{
 };
 use tokio_util::sync::{CancellationToken, DropGuard};
 
-use crate::state::HrState;
+use crate::{state::HrState, themes::View};
 
 /// Tried in this order when no port has been chosen yet.
 const PORTS: std::ops::RangeInclusive<u16> = 47800..=47819;
@@ -69,10 +69,12 @@ impl Server {
         port: Option<u16>,
         avoid: Option<u16>,
         heart: watch::Receiver<HrState>,
+        view: watch::Receiver<View>,
     ) {
         let stop = CancellationToken::new();
         let feed = Feed {
             heart,
+            view,
             status: self.status.clone(),
             stop: stop.clone(),
         };
@@ -124,6 +126,7 @@ async fn bind(port: Option<u16>, avoid: Option<u16>) -> Option<TcpListener> {
 #[derive(Clone)]
 struct Feed {
     heart: watch::Receiver<HrState>,
+    view: watch::Receiver<View>,
     status: watch::Sender<ServerStatus>,
     stop: CancellationToken,
 }
@@ -149,6 +152,10 @@ fn router(feed: Feed) -> Router {
             file(JS, include_str!("../../../ui/overlay/overlay.js")),
         )
         .route(
+            "/stage.js",
+            file(JS, include_str!("../../../ui/overlay/stage.js")),
+        )
+        .route(
             "/offline.js",
             file(JS, include_str!("../../../ui/overlay/offline.js")),
         )
@@ -171,7 +178,7 @@ async fn guard(request: Request, next: Next) -> Response {
     }
     let host = request.headers()[header::HOST].to_str().unwrap_or_default();
     let policy = format!(
-        "default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; \
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; worker-src 'self'; \
          connect-src 'self' ws://{host}; frame-ancestors 'none'"
     );
     let mut response = next.run(request).await;
@@ -225,30 +232,75 @@ impl<'a> Update<'a> {
     }
 }
 
+#[derive(Serialize)]
+struct LookUpdate<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    version: u32,
+    #[serde(flatten)]
+    view: &'a View,
+}
+
 async fn current(State(feed): State<Feed>) -> Response {
     let heart = feed.heart.borrow().clone();
     Json(Update::new(&heart)).into_response()
 }
 
-async fn stream(State(feed): State<Feed>, upgrade: WebSocketUpgrade) -> Response {
+#[derive(Deserialize)]
+struct StreamOptions {
+    /// Present when the client draws the theme and needs to know how.
+    look: Option<String>,
+}
+
+async fn stream(
+    State(feed): State<Feed>,
+    Query(options): Query<StreamOptions>,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let view = options.look.is_some().then_some(feed.view);
     // Nothing useful comes from clients, so there is no reason to accept much.
     upgrade
         .max_message_size(1024)
         .on_upgrade(move |socket| async move {
             feed.status.send_modify(|s| s.clients += 1);
             let stop = feed.stop.clone();
-            stop.run_until_cancelled(push(socket, feed.heart)).await;
+            stop.run_until_cancelled(push(socket, feed.heart, view))
+                .await;
             feed.status.send_modify(|s| s.clients -= 1);
         })
 }
 
 /// Sends the current state at once and then every change. A slow reader skips to the
 /// latest state instead of getting a growing queue.
-async fn push(mut socket: WebSocket, mut heart: watch::Receiver<HrState>) {
+async fn push(
+    mut socket: WebSocket,
+    mut heart: watch::Receiver<HrState>,
+    mut view: Option<watch::Receiver<View>>,
+) {
     heart.mark_changed();
+    if let Some(view) = &mut view {
+        view.mark_changed();
+    }
     let mut ping = interval(PING);
     loop {
         let message = tokio::select! {
+            // The look goes first, so the page never draws a pulse in the wrong theme.
+            biased;
+            changed = async {
+                match &mut view {
+                    Some(view) => view.changed().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                let Some(view) = view.as_mut().filter(|_| changed.is_ok()) else {
+                    return;
+                };
+                let view = view.borrow_and_update().clone();
+                match serde_json::to_string(&LookUpdate { kind: "look", version: 1, view: &view }) {
+                    Ok(json) => Message::Text(json.into()),
+                    Err(_) => return,
+                }
+            }
             changed = heart.changed() => {
                 if changed.is_err() {
                     return;
@@ -289,10 +341,19 @@ mod tests {
         port: u16,
     }
 
+    fn view() -> watch::Receiver<View> {
+        let themes = crate::themes::Themes::new("/nonexistent".into());
+        let sender = watch::Sender::new(themes.views(&Default::default()).obs);
+        let view = sender.subscribe();
+        // The program keeps the sender for as long as it runs.
+        std::mem::forget(sender);
+        view
+    }
+
     async fn bench() -> Bench {
         let heart = watch::Sender::new(HrState::default());
         let mut server = Server::default();
-        server.start(&Handle::current(), None, None, heart.subscribe());
+        server.start(&Handle::current(), None, None, heart.subscribe(), view());
         let port = listening(&server).await;
         Bench {
             server,
@@ -364,6 +425,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_look_is_sent_only_when_asked_for() {
+        let b = bench().await;
+        let url = format!("ws://127.0.0.1:{}/ws", b.port);
+        let (mut page, _) = connect_async(format!("{url}?look=1")).await.unwrap();
+        let look = next_json(&mut page).await;
+        assert_eq!(
+            (&look["type"], &look["theme"]["id"]),
+            (&"look".into(), &"heart".into())
+        );
+        assert_eq!(next_json(&mut page).await["type"], "heart");
+        let (mut other, _) = connect_async(url).await.unwrap();
+        assert_eq!(next_json(&mut other).await["type"], "heart");
+    }
+
+    #[tokio::test]
     async fn other_web_pages_cannot_read_the_pulse() {
         let b = bench().await;
         let own = format!("http://127.0.0.1:{}", b.port);
@@ -428,7 +504,13 @@ mod tests {
         let port = other.local_addr().unwrap().port();
         let heart = watch::Sender::new(HrState::default());
         let mut server = Server::default();
-        server.start(&Handle::current(), Some(port), None, heart.subscribe());
+        server.start(
+            &Handle::current(),
+            Some(port),
+            None,
+            heart.subscribe(),
+            view(),
+        );
         let mut status = server.subscribe();
         let busy = timeout(Duration::from_secs(10), status.wait_for(|s| s.busy)).await;
         assert_eq!(busy.unwrap().unwrap().port, Some(port));
@@ -442,8 +524,13 @@ mod tests {
         let url = format!("ws://127.0.0.1:{}/ws", b.port);
         let (mut socket, _) = connect_async(url).await.unwrap();
         next_json(&mut socket).await;
-        b.server
-            .start(&Handle::current(), None, Some(b.port), b.heart.subscribe());
+        b.server.start(
+            &Handle::current(),
+            None,
+            Some(b.port),
+            b.heart.subscribe(),
+            view(),
+        );
         // Old connections are closed, so pages notice and reconnect.
         let closed = async { while let Some(Ok(_)) = socket.next().await {} };
         timeout(Duration::from_secs(10), closed).await.unwrap();

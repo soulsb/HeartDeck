@@ -8,3 +8,5 @@ pub mod server;
 pub mod settings;
 pub mod sim;
 pub mod state;
+pub mod themes;
+pub mod zones;

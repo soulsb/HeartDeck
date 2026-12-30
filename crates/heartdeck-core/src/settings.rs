@@ -7,7 +7,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::sim::Scenario;
+use crate::{sim::Scenario, themes::Looks, zones::MaxHr};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -30,6 +30,8 @@ pub struct Settings {
     pub overlay: Overlay,
     /// Port of the OBS page. Chosen once and then kept, because the link is saved in OBS.
     pub port: Option<u16>,
+    pub looks: Looks,
+    pub max_hr: MaxHr,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

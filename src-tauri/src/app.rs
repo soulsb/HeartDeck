@@ -1,7 +1,9 @@
 //! Shared application state and the commands the interface can call.
 
 use std::{
+    ffi::OsStr,
     path::Path,
+    process::Command,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, MutexGuard,
@@ -14,8 +16,9 @@ use heartdeck_core::{
     server::{Server, ServerStatus},
     settings::{Overlay, Settings, Source, Store, DEFAULT_SIZE},
     state::HrState,
+    themes::{Look, ThemeInfo, Themes, View, Views},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tokio::sync::watch;
@@ -26,6 +29,9 @@ pub struct App {
     store: Mutex<Store>,
     engine: Mutex<Engine>,
     server: Mutex<Server>,
+    themes: Themes,
+    views: watch::Sender<Views>,
+    obs_view: watch::Sender<View>,
     editing: AtomicBool,
     hotkey_failed: AtomicBool,
 }
@@ -41,12 +47,19 @@ pub struct Snapshot {
     heart: HrState,
     search: Search,
     server: ServerStatus,
+    views: Views,
 }
 
 impl App {
     pub fn new(config_dir: &Path) -> Self {
+        let store = Store::open(config_dir);
+        let themes = Themes::new(config_dir.join("themes"));
+        let views = themes.views(&store.get().looks);
         Self {
-            store: Mutex::new(Store::open(config_dir)),
+            store: Mutex::new(store),
+            themes,
+            obs_view: watch::Sender::new(views.obs.clone()),
+            views: watch::Sender::new(views),
             engine: Mutex::new(Engine::new(
                 tauri::async_runtime::handle().inner().clone(),
                 Arc::new(SystemRadio::default()),
@@ -81,10 +94,24 @@ impl App {
     pub fn start_server(&self, port: Option<u16>, avoid: Option<u16>) {
         let heart = self.engine().subscribe();
         let runtime = tauri::async_runtime::handle();
-        self.server
-            .lock()
-            .unwrap()
-            .start(runtime.inner(), port, avoid, heart);
+        self.server.lock().unwrap().start(
+            runtime.inner(),
+            port,
+            avoid,
+            heart,
+            self.obs_view.subscribe(),
+        );
+    }
+
+    pub fn subscribe_views(&self) -> watch::Receiver<Views> {
+        self.views.subscribe()
+    }
+
+    /// Reads the chosen themes again and shows them everywhere.
+    fn refresh_views(&self) {
+        let views = self.themes.views(&self.settings().looks);
+        self.obs_view.send_if_modified(|v| replace(v, &views.obs));
+        self.views.send_if_modified(|v| replace(v, &views));
     }
 
     /// The link is saved in OBS, so the port must stay the same from now on.
@@ -118,6 +145,7 @@ impl App {
             heart: engine.subscribe().borrow().clone(),
             search: engine.subscribe_search().borrow().clone(),
             server: self.subscribe_server().borrow().clone(),
+            views: self.views.borrow().clone(),
         }
     }
 
@@ -148,6 +176,36 @@ impl App {
     }
 }
 
+/// Changes the value and tells whether it was different.
+fn replace<T: PartialEq + Clone>(old: &mut T, new: &T) -> bool {
+    let changed = old != new;
+    if changed {
+        old.clone_from(new);
+    }
+    changed
+}
+
+/// Shows a file, folder or system page with the program the system has for it.
+fn open_with_system(target: impl AsRef<OsStr>) {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer.exe"
+    } else {
+        "xdg-open"
+    };
+    if let Err(error) = Command::new(program).arg(target).spawn() {
+        eprintln!("the system did not open it: {error}");
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    Overlay,
+    Obs,
+}
+
 #[tauri::command]
 pub fn snapshot(app: State<'_, App>) -> Snapshot {
     app.snapshot()
@@ -167,19 +225,42 @@ pub fn search_sensors(app: State<'_, App>, on: bool) {
 /// Opens the system page where Bluetooth is switched on or allowed.
 #[tauri::command]
 pub fn open_bluetooth_settings(permission: bool) {
-    let (program, page) = if cfg!(target_os = "macos") {
-        let page = if permission {
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth"
-        } else {
-            "x-apple.systempreferences:com.apple.BluetoothSettings"
-        };
-        ("open", page)
-    } else {
-        ("explorer.exe", "ms-settings:bluetooth")
-    };
-    if let Err(error) = std::process::Command::new(program).arg(page).spawn() {
-        eprintln!("system settings did not open: {error}");
-    }
+    open_with_system(match (cfg!(target_os = "macos"), permission) {
+        (true, true) => "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth",
+        (true, false) => "x-apple.systempreferences:com.apple.BluetoothSettings",
+        _ => "ms-settings:bluetooth",
+    });
+}
+
+#[tauri::command]
+pub fn set_look(handle: AppHandle, app: State<'_, App>, place: Place, look: Look) {
+    let look = look.checked();
+    app.update(&handle, |s| match place {
+        Place::Overlay => s.looks.overlay = look,
+        Place::Obs => s.looks.obs = look,
+    });
+    app.refresh_views();
+}
+
+/// Also picks up changes in the files of a theme that is being edited.
+#[tauri::command]
+pub fn list_themes(app: State<'_, App>) -> Vec<ThemeInfo> {
+    app.refresh_views();
+    app.themes.list()
+}
+
+#[tauri::command]
+pub fn create_theme(app: State<'_, App>) -> Result<String, String> {
+    let id = app.themes.create().map_err(|e| e.to_string())?;
+    open_with_system(app.themes.dir().join(&id));
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn open_themes(app: State<'_, App>) -> Result<(), String> {
+    std::fs::create_dir_all(app.themes.dir()).map_err(|e| e.to_string())?;
+    open_with_system(app.themes.dir());
+    Ok(())
 }
 
 #[tauri::command]

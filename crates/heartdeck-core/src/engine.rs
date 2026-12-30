@@ -15,7 +15,7 @@ use crate::{
 pub struct Engine {
     runtime: Handle,
     radio: Arc<dyn Radio>,
-    state: watch::Sender<HrState>,
+    publisher: Publisher,
     search: watch::Sender<Search>,
     searching: Option<JoinHandle<()>>,
     running: Option<(CancellationToken, JoinHandle<()>)>,
@@ -26,7 +26,7 @@ impl Engine {
         Self {
             runtime,
             radio,
-            state: watch::Sender::new(HrState::default()),
+            publisher: Publisher::new(watch::Sender::new(HrState::default())),
             search: watch::Sender::new(Search::default()),
             searching: None,
             running: None,
@@ -34,7 +34,11 @@ impl Engine {
     }
 
     pub fn subscribe(&self) -> watch::Receiver<HrState> {
-        self.state.subscribe()
+        self.publisher.subscribe()
+    }
+
+    pub fn set_max_hr(&self, bpm: u16) {
+        self.publisher.set_max_hr(bpm);
     }
 
     pub fn subscribe_search(&self) -> watch::Receiver<Search> {
@@ -67,7 +71,7 @@ impl Engine {
         if let Some((cancel, _)) = &previous {
             cancel.cancel();
         }
-        let publisher = Publisher::new(self.state.clone());
+        let publisher = self.publisher.clone();
         let cancel = CancellationToken::new();
         let token = cancel.clone();
         let radio = self.radio.clone();

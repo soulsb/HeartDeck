@@ -22,6 +22,8 @@ Both `/ws` and `/api/heart` give the same object:
   "source": "bluetooth",
   "device": "Polar H10 A1B2C3",
   "bpm": 72,
+  "zone": 1,
+  "percent": 39,
   "rr_ms": [833],
   "contact": true,
   "battery": 85,
@@ -37,6 +39,8 @@ Both `/ws` and `/api/heart` give the same object:
 | `source` | `bluetooth`, `simulator` or `null` |
 | `device` | Sensor name or `null` |
 | `bpm` | Heart rate, or `null` when there is no current value. An old number is never repeated |
+| `zone` | Effort zone from 1 to 5 by the maximum heart rate in the settings, or `null` together with `bpm` |
+| `percent` | Heart rate as a percentage of that maximum, or `null` together with `bpm` |
 | `rr_ms` | Time between beats from the latest packet, in milliseconds. Empty if the sensor does not send it |
 | `contact` | Whether the sensor feels skin, or `null` if it does not know |
 | `battery` | Percent or `null` |
@@ -45,6 +49,8 @@ Both `/ws` and `/api/heart` give the same object:
 `status` is one of `idle`, `searching`, `connecting`, `connected`, `no_contact`, `reconnecting`, `not_found`, `bluetooth_off`, `no_adapter`, `no_permission`, `unsupported`. `bpm` is a number only while it is `connected`.
 
 A program that reads slowly gets the latest state, not every state in between.
+
+`/ws?look=1` also sends `look` messages with the theme and colors chosen for OBS. They are for the OBS page itself and can change at any time.
 
 ## Example
 

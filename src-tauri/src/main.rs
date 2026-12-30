@@ -50,6 +50,10 @@ fn main() {
             app::set_source,
             app::search_sensors,
             app::open_bluetooth_settings,
+            app::set_look,
+            app::list_themes,
+            app::create_theme,
+            app::open_themes,
             app::copy_obs_link,
             app::change_port,
             app::show_overlay,
@@ -71,6 +75,7 @@ fn main() {
             let heart = state.engine().subscribe();
             let search = state.engine().subscribe_search();
             let server = state.subscribe_server();
+            let views = state.subscribe_views();
             tauri_app.manage(state);
 
             overlay::create(handle, &settings.overlay)?;
@@ -93,6 +98,7 @@ fn main() {
             handle.state::<App>().start_server(settings.port, None);
             forward(handle, "heart", heart, |_, _| {});
             forward(handle, "search", search, |_, _| {});
+            forward(handle, "views", views, |_, _| {});
             forward(handle, "server", server, |handle, status| {
                 handle.state::<App>().keep_port(handle, status)
             });

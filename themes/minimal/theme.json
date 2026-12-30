@@ -1,0 +1,7 @@
+{
+  "api": 1,
+  "name": { "ru": "Минимальная", "en": "Minimal" },
+  "description": { "ru": "Только число", "en": "Just the number" },
+  "author": "HeartDeck",
+  "box": [2.8, 1.15]
+}

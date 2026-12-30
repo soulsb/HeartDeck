@@ -1,11 +1,20 @@
 //! The one description of "what the heart rate is right now" that every view shows.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    sync::{
+        atomic::{AtomicU16, Ordering},
+        Arc,
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use serde::Serialize;
 use tokio::sync::watch;
 
-use crate::hrs::Measurement;
+use crate::{
+    hrs::Measurement,
+    zones::{self, MaxHr},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -44,6 +53,9 @@ pub struct HrState {
     pub device: Option<String>,
     /// Present only while `status` is `connected`: a stale number is never shown as current.
     pub bpm: Option<u16>,
+    /// Effort zone from 1 to 5 and share of the maximum, present together with `bpm`.
+    pub zone: Option<u8>,
+    pub percent: Option<u16>,
     /// Intervals between beats from the latest packet, in milliseconds.
     pub rr_ms: Vec<u16>,
     pub contact: Option<bool>,
@@ -53,6 +65,11 @@ pub struct HrState {
 }
 
 impl HrState {
+    fn rate(&mut self, max: u16) {
+        self.zone = self.bpm.map(|bpm| zones::zone(bpm, max));
+        self.percent = self.bpm.map(|bpm| zones::percent(bpm, max));
+    }
+
     fn apply(&mut self, m: Measurement) {
         // Some straps leave the contact bit cleared for good. Beat intervals prove
         // that the heart is actually being measured.
@@ -72,16 +89,34 @@ impl HrState {
 
 /// Writes to the shared state on behalf of one source.
 #[derive(Clone)]
-pub struct Publisher(watch::Sender<HrState>);
+pub struct Publisher {
+    state: watch::Sender<HrState>,
+    max_hr: Arc<AtomicU16>,
+}
 
 impl Publisher {
     pub fn new(tx: watch::Sender<HrState>) -> Self {
-        Self(tx)
+        Self {
+            state: tx,
+            max_hr: Arc::new(AtomicU16::new(MaxHr::default().bpm())),
+        }
+    }
+
+    /// Applies to the current value and to everything later, also from other clones.
+    pub fn set_max_hr(&self, bpm: u16) {
+        self.max_hr.store(bpm, Ordering::Relaxed);
+        self.state.send_modify(|state| state.rate(bpm));
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<HrState> {
+        self.state.subscribe()
     }
 
     fn update(&self, change: impl FnOnce(&mut HrState)) {
-        self.0.send_modify(|state| {
+        let max = self.max_hr.load(Ordering::Relaxed);
+        self.state.send_modify(|state| {
             change(state);
+            state.rate(max);
             state.updated_at = now_ms();
         });
     }
@@ -100,12 +135,13 @@ impl Publisher {
 
     /// Moves to a state in which there is no current heart rate.
     pub fn status(&self, status: Status) {
-        self.0.send_if_modified(|state| {
+        self.state.send_if_modified(|state| {
             if state.status == status && state.bpm.is_none() {
                 return false;
             }
             state.status = status;
             state.bpm = None;
+            state.rate(1);
             state.rr_ms.clear();
             state.contact = None;
             state.updated_at = now_ms();
@@ -183,8 +219,12 @@ mod tests {
             ..Default::default()
         });
         publisher.battery(80);
+        assert_eq!((rx.borrow().zone, rx.borrow().percent), (Some(1), Some(39)));
+        publisher.set_max_hr(100);
+        assert_eq!((rx.borrow().zone, rx.borrow().percent), (Some(3), Some(72)));
         publisher.status(Status::Reconnecting);
         let s = rx.borrow();
+        assert_eq!((s.zone, s.percent), (None, None));
         assert_eq!(
             (s.status, s.bpm, s.battery),
             (Status::Reconnecting, None, Some(80))

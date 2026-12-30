@@ -8,7 +8,7 @@ repository.workspace = true
 
 [dependencies]
 async-trait = "0.1"
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "ws"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 btleplug = "0.13"
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }

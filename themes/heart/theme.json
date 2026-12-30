@@ -1,0 +1,7 @@
+{
+  "api": 1,
+  "name": { "ru": "Бьющееся сердце", "en": "Beating heart" },
+  "description": { "ru": "Сердце бьётся в темпе пульса", "en": "The heart beats at your pace" },
+  "author": "HeartDeck",
+  "box": [3.1, 1.2]
+}

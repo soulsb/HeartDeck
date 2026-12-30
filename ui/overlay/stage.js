@@ -1,0 +1,174 @@
+"use strict";
+
+// Draws a theme. Used by the window above the game, by the OBS page and by the preview.
+//
+// A theme is somebody else's HTML and CSS, so it gets no scripts at all: only known elements and
+// attributes are copied, everything lives in a shadow root, and the page's Content-Security-Policy
+// stops the CSS from loading anything. docs/themes.md is the other side of this contract.
+
+const THEME_TAGS = new Set(
+  (
+    "div span p b i strong em small sub sup br hr section main header footer ul ol li canvas img " +
+    "svg g path circle ellipse rect line polyline polygon text tspan defs use symbol mask pattern " +
+    "clippath lineargradient radialgradient stop filter fegaussianblur feoffset feblend feflood " +
+    "fecomposite femerge femergenode fecolormatrix"
+  ).split(" "),
+);
+const OUTLINE = Array.from({ length: 12 }, (_, i) => {
+  const [x, y] = [Math.cos((i * Math.PI) / 6), Math.sin((i * Math.PI) / 6)].map((v) => (v * 0.05).toFixed(3));
+  return `${x}em ${y}em 0 #10131a`;
+}).join(", ");
+
+function copySafely(from, to) {
+  for (const node of from.childNodes) {
+    if (node.nodeType === Node.TEXT_NODE) to.append(node.data);
+    if (node.nodeType !== Node.ELEMENT_NODE || !THEME_TAGS.has(node.localName.toLowerCase())) continue;
+    const copy = document.createElementNS(node.namespaceURI, node.localName);
+    for (const { name, value } of node.attributes) {
+      const key = name.toLowerCase();
+      const link = key === "src" || key === "href" || key === "xlink:href";
+      if (key.startsWith("on") || key === "style" || key === "srcset") continue;
+      if (link && !/^(#|data:image\/)/i.test(value.trim())) continue;
+      if (key === "xlink:href") copy.setAttribute("href", value);
+      else copy.setAttribute(name, value);
+    }
+    copySafely(node, copy);
+    to.append(copy);
+  }
+}
+
+/** One heartbeat of a cardiogram: `phase` from 0 to 1, result about -0.25 to 1. */
+function heartbeat(phase) {
+  const wave = (at, width, height) => height * Math.exp(-(((phase - at) / width) ** 2));
+  return wave(0.18, 0.035, 0.12) - wave(0.27, 0.012, 0.15) + wave(0.3, 0.014, 1) - wave(0.335, 0.014, 0.25) + wave(0.55, 0.06, 0.22);
+}
+
+class Stage {
+  constructor(host) {
+    this.host = host;
+    this.root = host.attachShadow({ mode: "open" });
+    this.state = null;
+    this.size = [3, 1.2];
+    this.look = null;
+    this.beatTimer = null;
+    this.traces = [];
+    this.traceTimer = null;
+    new ResizeObserver(() => this.fit()).observe(host);
+  }
+
+  /** `view` is `{ look, theme }` as sent by the program. */
+  setView({ look, theme }) {
+    const loaded = `${theme.id}\n${theme.html}\n${theme.css}`;
+    this.look = look;
+    this.size = theme.box;
+    if (loaded !== this.loaded) {
+      this.loaded = loaded;
+      this.load(theme);
+    }
+    const { style } = this.host;
+    style.setProperty("--color", look.color);
+    style.setProperty("--text", look.text);
+    style.setProperty("--outline", OUTLINE);
+    style.setProperty("--font", look.font ? `"${look.font.replace(/["\\]/g, "")}"` : "system-ui");
+    style.opacity = look.opacity;
+    this.fit();
+    this.show(this.state);
+  }
+
+  load(theme) {
+    // Imported rules are dropped by the browser in sheets created this way.
+    const base = new CSSStyleSheet();
+    base.replaceSync(`
+      :host { display: flex; align-items: center; justify-content: center; overflow: hidden; }
+      .stage {
+        flex: none; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums;
+        font-family: var(--font), "Segoe UI", -apple-system, system-ui, sans-serif;
+      }
+      * { box-sizing: border-box; }
+    `);
+    const own = new CSSStyleSheet();
+    own.replaceSync(theme.css);
+    this.root.adoptedStyleSheets = [base, own];
+    const stage = document.createElement("div");
+    stage.className = "stage";
+    copySafely(new DOMParser().parseFromString(theme.html, "text/html").body, stage);
+    this.stage = stage;
+    this.root.replaceChildren(stage);
+    this.traces = [...stage.querySelectorAll('canvas[data-bind="ecg"]')].map((canvas) => ({ canvas, points: [] }));
+  }
+
+  fit() {
+    if (!this.stage) return;
+    const [width, height] = this.size;
+    const { clientWidth, clientHeight } = this.host;
+    this.stage.style.fontSize = `${Math.min(clientWidth / width, clientHeight / height) * this.look.scale}px`;
+  }
+
+  show(state) {
+    this.state = state;
+    if (!this.stage) return;
+    const bpm = state?.bpm ?? null;
+    const values = { bpm: bpm ?? "––", battery: state?.battery ?? "", device: state?.device ?? "", zone: state?.zone ?? "" };
+    for (const node of this.stage.querySelectorAll("[data-bind]")) {
+      const value = values[node.dataset.bind];
+      if (value !== undefined && node.textContent !== String(value)) node.textContent = value;
+    }
+    const { host } = this;
+    host.toggleAttribute("data-live", bpm !== null);
+    host.dataset.status = state?.status ?? "idle";
+    host.dataset.zone = state?.zone ?? "";
+    host.style.setProperty("--bpm", bpm ?? 0);
+    host.style.setProperty("--percent", bpm === null ? 0 : (state.percent ?? 0) / 100);
+    host.style.setProperty("--beat", bpm === null ? "0s" : `${60 / bpm}s`);
+    if (bpm !== null && this.beatTimer === null) this.beat();
+    if (this.traces.length && this.traceTimer === null) this.trace();
+  }
+
+  // One short animation per beat and nothing in between: the page is idle most of the time.
+  beat() {
+    const bpm = this.state?.bpm;
+    if (!bpm) {
+      this.beatTimer = null;
+      return;
+    }
+    this.lastBeat = performance.now();
+    for (const node of this.stage.querySelectorAll("[data-beat]")) {
+      node.style.animation = "none";
+      void node.getBoundingClientRect();
+      node.style.animation = "";
+    }
+    this.beatTimer = setTimeout(() => this.beat(), 60000 / bpm);
+  }
+
+  // 30 pictures a second are enough for a line and cheap next to a game.
+  trace() {
+    const SECONDS = 4;
+    const RATE = 30;
+    const live = Boolean(this.state?.bpm);
+    const phase = live ? ((performance.now() - (this.lastBeat ?? 0)) * this.state.bpm) / 60000 : 0;
+    // Several points per picture, otherwise the sharp peak would be missed.
+    const step = live ? this.state.bpm / 60 / RATE / 4 : 0;
+    let moving = live;
+    for (const { canvas, points } of this.traces) {
+      for (let i = 3; i >= 0; i--) points.push(live ? heartbeat(Math.min(1, Math.max(0, phase - i * step))) : 0);
+      points.splice(0, points.length - SECONDS * RATE * 4);
+      moving ||= points.some((p) => Math.abs(p) > 0.01);
+      const width = (canvas.width = Math.round(canvas.clientWidth * devicePixelRatio));
+      const height = (canvas.height = Math.round(canvas.clientHeight * devicePixelRatio));
+      if (!width || !height) continue;
+      const context = canvas.getContext("2d");
+      const line = height * 0.055;
+      context.strokeStyle = getComputedStyle(canvas).color;
+      context.lineWidth = line;
+      context.lineJoin = context.lineCap = "round";
+      context.beginPath();
+      points.forEach((value, i) => {
+        const x = width - line - ((points.length - 1 - i) / (SECONDS * RATE * 4)) * (width - 2 * line);
+        context.lineTo(x, height * 0.78 - value * (height * 0.68));
+      });
+      context.stroke();
+    }
+    // A flat line does not have to be drawn again.
+    this.traceTimer = moving && this.traces.length ? setTimeout(() => this.trace(), 1000 / RATE) : null;
+  }
+}

@@ -8,48 +8,95 @@
   <body>
     <header>
       <div id="reading"><strong id="bpm">––</strong> <span data-t="bpm"></span></div>
-      <p id="status" role="status"></p>
-      <p id="hint" class="quiet"></p>
-      <p id="battery" class="quiet" hidden></p>
-      <button id="system-settings" hidden data-t="system_settings"></button>
+      <div id="state">
+        <p id="status" role="status"></p>
+        <p id="hint" class="quiet"></p>
+        <p id="battery" class="quiet" hidden></p>
+        <button id="system-settings" hidden data-t="system_settings"></button>
+      </div>
     </header>
 
-    <section>
-      <h2 data-t="source"></h2>
-      <h3 data-t="sensor"></h3>
-      <div class="row"><button id="search"></button></div>
-      <p id="search-note" class="quiet" role="status" hidden></p>
-      <ul id="sensors"></ul>
-      <h3 data-t="simulator"></h3>
-      <p class="quiet" data-t="simulator_hint"></p>
-      <div id="scenarios" class="choices"></div>
-      <button id="turn-off" hidden data-t="turn_off"></button>
-    </section>
+    <div id="tabs" role="tablist">
+      <button role="tab" id="tab-sensor" aria-controls="sensor" data-t="tab.sensor"></button>
+      <button role="tab" id="tab-overlay" aria-controls="overlay" data-t="tab.overlay"></button>
+      <button role="tab" id="tab-obs" aria-controls="obs" data-t="tab.obs"></button>
+    </div>
 
-    <section>
-      <h2 data-t="overlay"></h2>
-      <label><input type="checkbox" id="overlay-show" /> <span data-t="overlay_show"></span></label>
-      <div class="row">
-        <button id="overlay-edit"></button>
-        <button id="overlay-reset" data-t="overlay_reset"></button>
-      </div>
-      <p class="quiet"><span id="hotkey-text"></span> <kbd id="hotkey"></kbd></p>
-      <p class="quiet" data-t="overlay_note"></p>
-    </section>
+    <main>
+      <section id="sensor" role="tabpanel" aria-labelledby="tab-sensor">
+        <h2 data-t="sensor"></h2>
+        <div class="row"><button id="search"></button></div>
+        <p id="search-note" class="quiet" role="status" hidden></p>
+        <ul id="sensors" class="list"></ul>
+        <h2 data-t="simulator"></h2>
+        <p class="quiet" data-t="simulator_hint"></p>
+        <div id="scenarios" class="row"></div>
+        <button id="turn-off" hidden data-t="turn_off"></button>
+      </section>
 
-    <section>
-      <h2 data-t="obs"></h2>
-      <p id="obs-status" role="status"></p>
-      <div class="row">
-        <button id="obs-copy"></button>
-        <button id="obs-port" hidden data-t="obs_port"></button>
+      <section id="overlay" role="tabpanel" aria-labelledby="tab-overlay">
+        <label class="check"><input type="checkbox" id="overlay-show" /> <span data-t="overlay_show"></span></label>
+        <div class="row">
+          <button id="overlay-edit"></button>
+          <button id="overlay-reset" data-t="overlay_reset"></button>
+        </div>
+        <p class="quiet"><span id="hotkey-text"></span> <kbd id="hotkey"></kbd></p>
+        <p class="quiet" data-t="overlay_note"></p>
+        <div class="look" data-place="overlay"></div>
+      </section>
+
+      <section id="obs" role="tabpanel" aria-labelledby="tab-obs">
+        <p id="obs-status" role="status"></p>
+        <div class="row">
+          <kbd id="obs-link"></kbd>
+          <button id="obs-copy"></button>
+          <button id="obs-port" hidden data-t="obs_port"></button>
+        </div>
+        <p class="quiet" data-t="obs_note"></p>
+        <div class="look" data-place="obs"></div>
+      </section>
+    </main>
+
+    <template id="look">
+      <h2 data-t="look.title"></h2>
+      <div class="preview"><div class="stage"></div></div>
+      <div class="row small">
+        <button data-ground="dark" data-t="look.dark"></button>
+        <button data-ground="light" data-t="look.light"></button>
+        <button data-ground="busy" data-t="look.busy"></button>
       </div>
-      <p><kbd id="obs-link"></kbd></p>
-      <p class="quiet" data-t="obs_note"></p>
-    </section>
+      <div class="fields">
+        <label><span data-t="look.theme"></span><select name="theme"></select></label>
+        <label><span data-t="look.color"></span><input type="color" name="color" /></label>
+        <label><span data-t="look.text"></span><input type="color" name="text" /></label>
+        <label><span data-t="look.font"></span><input type="text" name="font" list="fonts" maxlength="80" /></label>
+        <label><span data-t="look.scale"></span><input type="range" name="scale" min="0.4" max="1" step="0.05" /></label>
+        <label><span data-t="look.opacity"></span><input type="range" name="opacity" min="0.2" max="1" step="0.05" /></label>
+      </div>
+      <p class="theme-note quiet"></p>
+      <div class="row small">
+        <button class="defaults" data-t="look.defaults"></button>
+        <button class="create" data-t="look.create"></button>
+        <button class="folder" data-t="look.folder"></button>
+        <button class="reload" data-t="look.reload"></button>
+      </div>
+    </template>
+    <datalist id="fonts">
+      <option value="Arial Black"></option>
+      <option value="Bahnschrift"></option>
+      <option value="Consolas"></option>
+      <option value="Courier New"></option>
+      <option value="Georgia"></option>
+      <option value="Impact"></option>
+      <option value="Menlo"></option>
+      <option value="Trebuchet MS"></option>
+      <option value="Verdana"></option>
+    </datalist>
 
     <footer class="quiet">HeartDeck <span id="version"></span></footer>
     <script src="i18n.js"></script>
+    <script src="overlay/stage.js"></script>
+    <script src="look.js"></script>
     <script src="main.js"></script>
   </body>
 </html>

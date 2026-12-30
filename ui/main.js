@@ -4,6 +4,27 @@ const { core, event } = window.__TAURI__;
 const $ = (id) => document.getElementById(id);
 const invoke = core.invoke;
 
+const tabs = [...document.querySelectorAll("#tabs [role=tab]")];
+function openTab(id) {
+  for (const tab of tabs) {
+    const chosen = tab.getAttribute("aria-controls") === id;
+    tab.ariaSelected = String(chosen);
+    tab.tabIndex = chosen ? 0 : -1;
+    $(tab.getAttribute("aria-controls")).hidden = !chosen;
+  }
+}
+for (const [i, tab] of tabs.entries()) {
+  tab.addEventListener("click", () => openTab(tab.getAttribute("aria-controls")));
+  tab.addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    const next = tabs[(i + step + tabs.length) % tabs.length];
+    next.focus();
+    next.click();
+  });
+}
+openTab("sensor");
+
 const MAC = navigator.platform.startsWith("Mac");
 $("hotkey").textContent = MAC ? "⌃ Control + ⌥ Option + H" : "Ctrl + Alt + H";
 
@@ -16,6 +37,7 @@ const scenarios = ["tour", "rest", "load", "spike", "dropout"].map((scenario) =>
 });
 
 function onHeart(state) {
+  previewHeart(state);
   $("bpm").textContent = state.bpm ?? "––";
   $("status").textContent = [t(`status.${state.status}`), state.device].filter(Boolean).join(" · ");
   $("hint").textContent = t(`hint.${state.status}`);
@@ -119,9 +141,12 @@ $("overlay-reset").addEventListener("click", () => invoke("reset_overlay"));
   await event.listen("app", ({ payload }) => onApp(payload));
   await event.listen("search", ({ payload }) => onSearch(payload));
   await event.listen("server", ({ payload }) => onServer(payload));
+  await event.listen("views", ({ payload }) => onViews(payload));
   const now = await invoke("snapshot");
   onApp(now);
+  onViews(now.views);
   onHeart(now.heart);
   onSearch(now.search);
   onServer(now.server);
+  await loadThemes();
 })();

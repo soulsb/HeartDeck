@@ -1,33 +1,7 @@
 "use strict";
 
-const pulse = document.getElementById("pulse");
-const heart = document.getElementById("heart");
-const number = document.getElementById("bpm");
+const stage = new Stage(document.getElementById("stage"));
 const caption = document.getElementById("caption");
-
-let bpm = null;
-let beatTimer = null;
-
-function show(state) {
-  bpm = state?.bpm ?? null;
-  number.textContent = bpm ?? "––";
-  pulse.classList.toggle("empty", bpm === null);
-  if (bpm !== null && beatTimer === null) beat();
-}
-
-// One short animation per beat and nothing in between: the page is idle most of the time.
-function beat() {
-  if (bpm === null) {
-    beatTimer = null;
-    return;
-  }
-  const period = 60000 / bpm;
-  heart.animate(
-    [{ transform: "scale(1)" }, { transform: "scale(1.16)", offset: 0.25 }, { transform: "scale(1)" }],
-    { duration: Math.min(280, period * 0.7), easing: "ease-out" },
-  );
-  beatTimer = setTimeout(beat, period);
-}
 
 if (window.__TAURI__) inWindow();
 else inBrowser();
@@ -36,17 +10,18 @@ else inBrowser();
 function inBrowser() {
   navigator.serviceWorker?.register("offline.js").catch(() => {});
   const connect = () => {
-    const socket = new WebSocket(`ws://${location.host}/ws`);
+    const socket = new WebSocket(`ws://${location.host}/ws?look=1`);
     socket.onmessage = ({ data }) => {
       const update = JSON.parse(data);
+      if (update.type === "look") stage.setView(update);
       if (update.type !== "heart") return;
       document.body.classList.remove("offline");
-      show(update);
+      stage.show(update);
     };
     // Also fires when the connection could not be made, so this never gives up.
     socket.onclose = () => {
       document.body.classList.add("offline");
-      show(null);
+      stage.show(null);
       setTimeout(connect, 1000);
     };
   };
@@ -68,7 +43,7 @@ async function inWindow() {
   };
   const onHeart = (state) => {
     status = state.status;
-    show(state);
+    stage.show(state);
     refresh();
   };
   const onApp = (app) => {
@@ -77,7 +52,9 @@ async function inWindow() {
   };
   await event.listen("heart", ({ payload }) => onHeart(payload));
   await event.listen("app", ({ payload }) => onApp(payload));
+  await event.listen("views", ({ payload }) => stage.setView(payload.overlay));
   const now = await core.invoke("snapshot");
+  stage.setView(now.views.overlay);
   onHeart(now.heart);
   onApp(now);
 

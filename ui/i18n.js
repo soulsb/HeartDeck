@@ -1,9 +1,28 @@
 "use strict";
 
-// Russian for Russian systems, English for everyone else. A switch comes with the
-// first-run guide; until then the system language decides.
+// The system language decides until the user picks one in the settings.
 const TEXT = {
   ru: {
+    tab: { sensor: "Датчик", overlay: "Окно в игре", obs: "OBS" },
+    look: {
+      title: "Внешний вид",
+      theme: "Тема",
+      color: "Основной цвет",
+      text: "Цвет числа",
+      font: "Шрифт (любой установленный)",
+      scale: "Размер",
+      opacity: "Непрозрачность",
+      dark: "На тёмном",
+      light: "На светлом",
+      busy: "На пёстром",
+      defaults: "Сбросить цвета и размер",
+      create: "Создать свою тему",
+      folder: "Папка с темами",
+      reload: "Обновить темы",
+      author: "Автор:",
+      broken: "Тема не читается, вместо неё показано сердце.",
+      missing: "Папки с этой темой больше нет, вместо неё показано сердце.",
+    },
     status: {
       idle: "Источник не выбран",
       searching: "Ищу датчик…",
@@ -63,6 +82,26 @@ const TEXT = {
     drag: "Тащи, угол тяни",
   },
   en: {
+    tab: { sensor: "Sensor", overlay: "In-game overlay", obs: "OBS" },
+    look: {
+      title: "Appearance",
+      theme: "Theme",
+      color: "Main color",
+      text: "Number color",
+      font: "Font (any installed one)",
+      scale: "Size",
+      opacity: "Opacity",
+      dark: "On dark",
+      light: "On light",
+      busy: "On a busy picture",
+      defaults: "Reset colors and size",
+      create: "Create your own theme",
+      folder: "Themes folder",
+      reload: "Refresh themes",
+      author: "By",
+      broken: "The theme cannot be read, the heart is shown instead.",
+      missing: "The folder of this theme is gone, the heart is shown instead.",
+    },
     status: {
       idle: "No source selected",
       searching: "Looking for the sensor…",
@@ -123,12 +162,19 @@ const TEXT = {
   },
 };
 
-const LANG = navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en";
+// The choice is kept by the program; the copy here is what the page can read before the first draw.
+const chosen = localStorage.getItem("language");
+const LANG = chosen === "ru" || chosen === "en" ? chosen : /^(ru|be|kk|ky)\b/i.test(navigator.language) ? "ru" : "en";
 
 /** `t("status.idle")`; missing text gives an empty string. */
 function t(path) {
   return path.split(".").reduce((node, key) => node?.[key], TEXT[LANG]) ?? "";
 }
 
+/** Fills the texts of static elements. */
+function translate(root) {
+  for (const node of root.querySelectorAll("[data-t]")) node.textContent = t(node.dataset.t);
+}
+
 document.documentElement.lang = LANG;
-for (const node of document.querySelectorAll("[data-t]")) node.textContent = t(node.dataset.t);
+translate(document);
