@@ -1,0 +1,47 @@
+.panel { width: 4.7em; text-align: center; }
+.bpm {
+  display: block;
+  font-weight: 800;
+  color: var(--text);
+  text-shadow: var(--outline), 0 0 0.25em var(--color), 0 0 0.5em var(--color);
+  animation: glow 0.3s ease-out;
+}
+@keyframes glow {
+  25% { transform: scale(1.06); }
+}
+.bar { position: relative; display: flex; gap: 0.06em; height: 0.3em; margin-top: 0.22em; }
+/* Every zone has its own color, the current one glows. */
+.bar i {
+  flex: 1;
+  border-radius: 0.08em;
+  background: var(--zone);
+  opacity: 0.4;
+  box-shadow: 0 0 0 0.04em #10131a;
+}
+.z1 { --zone: #37a7ff; }
+.z2 { --zone: #2fe0b0; }
+.z3 { --zone: #ffe04a; }
+.z4 { --zone: #ff9330; }
+.z5 { --zone: #ff3b6b; }
+:host([data-zone="1"]) .z1,
+:host([data-zone="2"]) .z2,
+:host([data-zone="3"]) .z3,
+:host([data-zone="4"]) .z4,
+:host([data-zone="5"]) .z5 {
+  opacity: 1;
+  box-shadow: 0 0 0 0.04em #10131a, 0 0 0.3em 0.05em var(--zone);
+}
+/* The bar covers 50% to 100% of the maximum, 10% per zone. */
+.mark {
+  position: absolute;
+  top: -0.1em;
+  bottom: -0.1em;
+  left: calc(clamp(0, (var(--percent) - 0.5) * 2, 1) * 100%);
+  width: 0.12em;
+  margin-left: -0.06em;
+  border-radius: 0.06em;
+  background: #fff;
+  box-shadow: 0 0 0 0.04em #10131a;
+  transition: left 0.6s;
+}
+:host(:not([data-live])) .mark { display: none; }

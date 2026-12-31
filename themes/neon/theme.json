@@ -1,0 +1,7 @@
+{
+  "api": 1,
+  "name": { "ru": "Неоновая полоса", "en": "Neon bar" },
+  "description": { "ru": "Пять зон нагрузки и отметка пульса", "en": "Five effort zones and a marker" },
+  "author": "HeartDeck",
+  "box": [5, 1.85]
+}

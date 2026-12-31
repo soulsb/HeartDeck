@@ -1,0 +1,7 @@
+{
+  "api": 1,
+  "name": { "ru": "Кардиограмма", "en": "Cardiogram" },
+  "description": { "ru": "Бегущая линия, как на мониторе", "en": "A running line like on a monitor" },
+  "author": "HeartDeck",
+  "box": [5.6, 1.5]
+}

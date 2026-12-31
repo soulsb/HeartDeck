@@ -4,7 +4,7 @@
 // load an error page and never try again. A saved copy of the page loads instead and
 // connects as soon as HeartDeck is running.
 const CACHE = "heartdeck";
-const FILES = ["./", "overlay.css", "overlay.js"];
+const FILES = ["./", "overlay.css", "stage.js", "overlay.js"];
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();

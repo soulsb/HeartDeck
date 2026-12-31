@@ -1,7 +1,9 @@
 //! Shared application state and the commands the interface can call.
 
 use std::{
-    path::Path,
+    ffi::OsStr,
+    path::{Path, PathBuf},
+    process::Command,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, MutexGuard,
@@ -11,23 +13,41 @@ use std::{
 use heartdeck_core::{
     ble::{radio::SystemRadio, Search},
     engine::Engine,
+    logfile,
     server::{Server, ServerStatus},
-    settings::{Overlay, Settings, Source, Store, DEFAULT_SIZE},
+    session::{self, Recorder, SessionDetails, SessionInfo},
+    settings::{Hotkeys, Language, Overlay, Settings, Source, Store, DEFAULT_SIZE},
     state::HrState,
+    themes::{Look, ThemeInfo, Themes, View, Views},
+    zones::MaxHr,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_dialog::DialogExt;
 use tokio::sync::watch;
 
-use crate::overlay;
+use crate::{hotkeys, overlay, tray};
+
+pub const NO_HOTKEYS: Hotkeys = Hotkeys {
+    edit: String::new(),
+    toggle: String::new(),
+};
 
 pub struct App {
     store: Mutex<Store>,
     engine: Mutex<Engine>,
     server: Mutex<Server>,
+    recorder: Mutex<Recorder>,
+    themes: Themes,
+    views: watch::Sender<Views>,
+    obs_view: watch::Sender<View>,
     editing: AtomicBool,
-    hotkey_failed: AtomicBool,
+    autostart: AtomicBool,
+    hotkey_errors: Mutex<Hotkeys>,
+    exclusive_game: AtomicBool,
+    config_dir: PathBuf,
 }
 
 /// Everything the interface shows except the heart rate itself.
@@ -37,23 +57,51 @@ pub struct Snapshot {
     source: Option<Source>,
     overlay_visible: bool,
     overlay_editing: bool,
-    hotkey_failed: bool,
+    hotkeys: Hotkeys,
+    /// Why a combination does not work; empty when it does.
+    hotkey_errors: Hotkeys,
+    /// A game that no overlay can be drawn above was seen since the start.
+    exclusive_game: bool,
+    language: Language,
+    language_chosen: Option<Language>,
+    autostart: bool,
+    close_to_tray: bool,
+    onboarded: bool,
+    check_updates: bool,
     heart: HrState,
     search: Search,
     server: ServerStatus,
+    views: Views,
+    max_hr: MaxHr,
+    /// The maximum that follows from `max_hr`.
+    max_bpm: u16,
+    record: bool,
 }
 
 impl App {
     pub fn new(config_dir: &Path) -> Self {
+        let store = Store::open(config_dir);
+        let themes = Themes::new(config_dir.join("themes"));
+        let views = themes.views(&store.get().looks);
+        let recorder = Recorder::new(config_dir.join("sessions"), store.get().record);
+        let engine = Engine::new(
+            tauri::async_runtime::handle().inner().clone(),
+            Arc::new(SystemRadio::default()),
+        );
+        engine.set_max_hr(store.get().max_hr.bpm());
         Self {
-            store: Mutex::new(Store::open(config_dir)),
-            engine: Mutex::new(Engine::new(
-                tauri::async_runtime::handle().inner().clone(),
-                Arc::new(SystemRadio::default()),
-            )),
+            store: Mutex::new(store),
+            themes,
+            obs_view: watch::Sender::new(views.obs.clone()),
+            views: watch::Sender::new(views),
+            engine: Mutex::new(engine),
+            recorder: Mutex::new(recorder),
             server: Mutex::new(Server::default()),
             editing: AtomicBool::new(false),
-            hotkey_failed: AtomicBool::new(false),
+            autostart: AtomicBool::new(false),
+            hotkey_errors: Mutex::new(NO_HOTKEYS),
+            exclusive_game: AtomicBool::new(false),
+            config_dir: config_dir.into(),
         }
     }
 
@@ -65,12 +113,50 @@ impl App {
         self.engine.lock().unwrap()
     }
 
+    pub fn recorder(&self) -> MutexGuard<'_, Recorder> {
+        self.recorder.lock().unwrap()
+    }
+
+    pub fn record(&self, state: &HrState) {
+        if let Err(error) = self.recorder().feed(state) {
+            log::warn!("the session is not recorded: {error}");
+        }
+    }
+
+    fn max_bpm(&self) -> u16 {
+        self.settings().max_hr.bpm()
+    }
+
     pub fn editing(&self) -> bool {
         self.editing.load(Ordering::Relaxed)
     }
 
-    pub fn hotkey_failed(&self) {
-        self.hotkey_failed.store(true, Ordering::Relaxed);
+    pub fn set_hotkey_errors(&self, handle: &AppHandle, errors: Hotkeys) {
+        *self.hotkey_errors.lock().unwrap() = errors;
+        self.announce(handle);
+    }
+
+    pub fn set_autostart(&self, on: bool) {
+        self.autostart.store(on, Ordering::Relaxed);
+    }
+
+    #[cfg(windows)]
+    pub fn saw_exclusive_game(&self, handle: &AppHandle) {
+        if !self.exclusive_game.swap(true, Ordering::Relaxed) {
+            log::info!("a game in exclusive full screen was seen");
+            self.announce(handle);
+        }
+    }
+
+    pub fn language(&self) -> Language {
+        self.settings().language.unwrap_or_else(|| {
+            let system = sys_locale::get_locale().unwrap_or_default().to_lowercase();
+            // Where many people read Russian even if the system has another language.
+            match system.get(..2) {
+                Some("ru" | "be" | "kk" | "ky") => Language::Ru,
+                _ => Language::En,
+            }
+        })
     }
 
     pub fn subscribe_server(&self) -> watch::Receiver<ServerStatus> {
@@ -81,10 +167,24 @@ impl App {
     pub fn start_server(&self, port: Option<u16>, avoid: Option<u16>) {
         let heart = self.engine().subscribe();
         let runtime = tauri::async_runtime::handle();
-        self.server
-            .lock()
-            .unwrap()
-            .start(runtime.inner(), port, avoid, heart);
+        self.server.lock().unwrap().start(
+            runtime.inner(),
+            port,
+            avoid,
+            heart,
+            self.obs_view.subscribe(),
+        );
+    }
+
+    pub fn subscribe_views(&self) -> watch::Receiver<Views> {
+        self.views.subscribe()
+    }
+
+    /// Reads the chosen themes again and shows them everywhere.
+    fn refresh_views(&self) {
+        let views = self.themes.views(&self.settings().looks);
+        self.obs_view.send_if_modified(|v| replace(v, &views.obs));
+        self.views.send_if_modified(|v| replace(v, &views));
     }
 
     /// The link is saved in OBS, so the port must stay the same from now on.
@@ -94,16 +194,17 @@ impl App {
         }
     }
 
-    fn update(&self, handle: &AppHandle, change: impl FnOnce(&mut Settings)) {
+    pub fn update(&self, handle: &AppHandle, change: impl FnOnce(&mut Settings)) {
         let saved = self.store.lock().unwrap().update(change);
         if let Err(error) = saved {
-            eprintln!("settings were not saved: {error}");
+            log::warn!("settings were not saved: {error}");
         }
         self.announce(handle);
     }
 
     fn announce(&self, handle: &AppHandle) {
         let _ = handle.emit("app", self.snapshot());
+        tray::refresh(handle, self);
     }
 
     fn snapshot(&self) -> Snapshot {
@@ -114,10 +215,22 @@ impl App {
             source: settings.source,
             overlay_visible: settings.overlay.visible,
             overlay_editing: self.editing(),
-            hotkey_failed: self.hotkey_failed.load(Ordering::Relaxed),
+            hotkeys: settings.hotkeys,
+            hotkey_errors: self.hotkey_errors.lock().unwrap().clone(),
+            exclusive_game: self.exclusive_game.load(Ordering::Relaxed),
+            language: self.language(),
+            language_chosen: settings.language,
+            autostart: self.autostart.load(Ordering::Relaxed),
+            close_to_tray: settings.close_to_tray,
+            onboarded: settings.onboarded,
+            check_updates: settings.check_updates,
             heart: engine.subscribe().borrow().clone(),
             search: engine.subscribe_search().borrow().clone(),
             server: self.subscribe_server().borrow().clone(),
+            views: self.views.borrow().clone(),
+            max_hr: settings.max_hr,
+            max_bpm: settings.max_hr.bpm(),
+            record: settings.record,
         }
     }
 
@@ -134,6 +247,14 @@ impl App {
         self.update(handle, |s| s.overlay.visible |= editing);
     }
 
+    pub fn show_overlay(&self, handle: &AppHandle, visible: bool) {
+        if !visible && self.editing() {
+            self.set_editing(handle, false);
+        }
+        overlay::set_visible(handle, visible);
+        self.update(handle, |s| s.overlay.visible = visible);
+    }
+
     /// Remembers where the user left the overlay. Outside the edit mode it cannot have moved.
     pub fn save_geometry(&self, handle: &AppHandle) {
         if !self.editing() {
@@ -146,6 +267,36 @@ impl App {
             });
         }
     }
+}
+
+/// Changes the value and tells whether it was different.
+fn replace<T: PartialEq + Clone>(old: &mut T, new: &T) -> bool {
+    let changed = old != new;
+    if changed {
+        old.clone_from(new);
+    }
+    changed
+}
+
+/// Shows a file, folder or system page with the program the system has for it.
+fn open_with_system(target: impl AsRef<OsStr>) {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer.exe"
+    } else {
+        "xdg-open"
+    };
+    if let Err(error) = Command::new(program).arg(target).spawn() {
+        log::warn!("the system did not open it: {error}");
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    Overlay,
+    Obs,
 }
 
 #[tauri::command]
@@ -167,19 +318,42 @@ pub fn search_sensors(app: State<'_, App>, on: bool) {
 /// Opens the system page where Bluetooth is switched on or allowed.
 #[tauri::command]
 pub fn open_bluetooth_settings(permission: bool) {
-    let (program, page) = if cfg!(target_os = "macos") {
-        let page = if permission {
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth"
-        } else {
-            "x-apple.systempreferences:com.apple.BluetoothSettings"
-        };
-        ("open", page)
-    } else {
-        ("explorer.exe", "ms-settings:bluetooth")
-    };
-    if let Err(error) = std::process::Command::new(program).arg(page).spawn() {
-        eprintln!("system settings did not open: {error}");
-    }
+    open_with_system(match (cfg!(target_os = "macos"), permission) {
+        (true, true) => "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth",
+        (true, false) => "x-apple.systempreferences:com.apple.BluetoothSettings",
+        _ => "ms-settings:bluetooth",
+    });
+}
+
+#[tauri::command]
+pub fn set_look(handle: AppHandle, app: State<'_, App>, place: Place, look: Look) {
+    let look = look.checked();
+    app.update(&handle, |s| match place {
+        Place::Overlay => s.looks.overlay = look,
+        Place::Obs => s.looks.obs = look,
+    });
+    app.refresh_views();
+}
+
+/// Also picks up changes in the files of a theme that is being edited.
+#[tauri::command]
+pub fn list_themes(app: State<'_, App>) -> Vec<ThemeInfo> {
+    app.refresh_views();
+    app.themes.list()
+}
+
+#[tauri::command]
+pub fn create_theme(app: State<'_, App>) -> Result<String, String> {
+    let id = app.themes.create().map_err(|e| e.to_string())?;
+    open_with_system(app.themes.dir().join(&id));
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn open_themes(app: State<'_, App>) -> Result<(), String> {
+    std::fs::create_dir_all(app.themes.dir()).map_err(|e| e.to_string())?;
+    open_with_system(app.themes.dir());
+    Ok(())
 }
 
 #[tauri::command]
@@ -200,11 +374,7 @@ pub fn change_port(app: State<'_, App>) {
 
 #[tauri::command]
 pub fn show_overlay(handle: AppHandle, app: State<'_, App>, visible: bool) {
-    if !visible && app.editing() {
-        app.set_editing(&handle, false);
-    }
-    overlay::set_visible(&handle, visible);
-    app.update(&handle, |s| s.overlay.visible = visible);
+    app.show_overlay(&handle, visible);
 }
 
 #[tauri::command]
@@ -240,4 +410,162 @@ pub fn reset_overlay(handle: AppHandle, app: State<'_, App>) {
     );
     overlay::set_visible(&handle, true);
     app.update(&handle, |s| s.overlay = Overlay::default());
+}
+
+#[tauri::command]
+pub fn set_max_hr(handle: AppHandle, app: State<'_, App>, max_hr: MaxHr) {
+    app.engine().set_max_hr(max_hr.bpm());
+    app.update(&handle, |s| s.max_hr = max_hr);
+}
+
+#[tauri::command]
+pub fn set_recording(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.recorder().set_enabled(on);
+    app.update(&handle, |s| s.record = on);
+}
+
+// The commands below read or write files, so they run outside the window thread.
+
+#[tauri::command(async)]
+pub fn list_sessions(app: State<'_, App>) -> Vec<SessionInfo> {
+    let history = app.recorder().history();
+    history.list(app.max_bpm())
+}
+
+#[tauri::command(async)]
+pub fn get_session(app: State<'_, App>, id: u64) -> Result<SessionDetails, String> {
+    let history = app.recorder().history();
+    history
+        .details(id, app.max_bpm(), 600)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn delete_session(app: State<'_, App>, id: u64) -> Result<(), String> {
+    app.recorder().delete(id).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn delete_sessions(app: State<'_, App>) -> Result<(), String> {
+    app.recorder().delete_all().map_err(|e| e.to_string())
+}
+
+/// Asks where to save the table. Gives `false` if the user changed their mind.
+#[tauri::command(async)]
+pub fn export_session(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: u64,
+    russian: bool,
+) -> Result<bool, String> {
+    let history = app.recorder().history();
+    let csv = history
+        .csv(id, app.max_bpm(), russian)
+        .map_err(|e| e.to_string())?;
+    save_as(
+        &handle,
+        &format!("HeartDeck {}.csv", session::file_time(id)),
+        "csv",
+        &csv,
+    )
+}
+
+/// Stops the hotkeys while the user presses a new combination, so that it reaches the page.
+#[tauri::command]
+pub fn pause_hotkeys(handle: AppHandle, on: bool) {
+    if on {
+        hotkeys::pause(&handle);
+    } else {
+        hotkeys::apply(&handle);
+    }
+}
+
+#[tauri::command]
+pub fn set_hotkeys(handle: AppHandle, app: State<'_, App>, hotkeys: Hotkeys) {
+    app.update(&handle, |s| s.hotkeys = hotkeys);
+    crate::hotkeys::apply(&handle);
+}
+
+#[tauri::command]
+pub fn set_language(handle: AppHandle, app: State<'_, App>, language: Option<Language>) {
+    app.update(&handle, |s| s.language = language);
+}
+
+#[tauri::command]
+pub fn set_close_to_tray(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.update(&handle, |s| s.close_to_tray = on);
+}
+
+#[tauri::command]
+pub fn set_onboarded(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.update(&handle, |s| s.onboarded = on);
+}
+
+#[tauri::command(async)]
+pub fn set_autostart(handle: AppHandle, app: State<'_, App>, on: bool) -> Result<(), String> {
+    let launcher = handle.autolaunch();
+    let result = if on {
+        launcher.enable()
+    } else {
+        launcher.disable()
+    };
+    app.set_autostart(launcher.is_enabled().unwrap_or(false));
+    app.announce(&handle);
+    result.map_err(|e| {
+        log::warn!("autostart was not changed: {e}");
+        e.to_string()
+    })
+}
+
+/// Pages the interface can open. A page cannot ask for an address of its own.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Link {
+    Release,
+    Problem,
+    Themes,
+}
+
+#[tauri::command]
+pub fn open_link(link: Link) {
+    let page = match link {
+        Link::Release => "releases/latest",
+        Link::Problem => "issues/new/choose",
+        Link::Themes => "blob/main/docs/themes.md",
+    };
+    open_with_system(format!("{}/{page}", env!("CARGO_PKG_REPOSITORY")));
+}
+
+#[tauri::command]
+pub fn set_check_updates(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.update(&handle, |s| s.check_updates = on);
+}
+
+/// Errors of the pages end up in the same log as errors of the program.
+#[tauri::command]
+pub fn log_error(message: String) {
+    log::error!("page: {}", message.chars().take(2000).collect::<String>());
+}
+
+#[tauri::command(async)]
+pub fn save_log(handle: AppHandle, app: State<'_, App>) -> Result<bool, String> {
+    save_as(
+        &handle,
+        "HeartDeck log.txt",
+        "txt",
+        &logfile::collect(&app.config_dir),
+    )
+}
+
+fn save_as(handle: &AppHandle, name: &str, extension: &str, text: &str) -> Result<bool, String> {
+    let dialog = handle.dialog().file().set_file_name(name);
+    let Some(path) = dialog
+        .add_filter(extension.to_uppercase(), &[extension])
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(path, text).map_err(|e| e.to_string())?;
+    Ok(true)
 }

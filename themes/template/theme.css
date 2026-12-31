@@ -1,0 +1,21 @@
+/* Sizes are in em: "box" in theme.json says how many em the theme needs, and HeartDeck
+   picks the font size so that it fills the window. */
+.card {
+  display: flex;
+  align-items: baseline;
+  gap: 0.2em;
+  padding: 0.15em 0.4em;
+  border-radius: 0.3em;
+  background: rgb(0 0 0 / 0.5);
+}
+
+/* --color, --text and --font come from the settings, --outline is a ready text-shadow. */
+.bpm { color: var(--text); font-weight: 700; animation: beat 0.3s; }
+.unit { color: var(--color); font-size: 0.4em; }
+
+/* Runs once per heartbeat on elements with data-beat. */
+@keyframes beat { 30% { transform: scale(1.1); } }
+
+/* data-zone is 1 to 5, data-live is present while there is a heart rate. */
+:host([data-zone="5"]) .card { background: rgb(160 0 30 / 0.6); }
+:host(:not([data-live])) .card { opacity: 0.5; }

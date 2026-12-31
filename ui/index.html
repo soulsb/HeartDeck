@@ -8,48 +8,199 @@
   <body>
     <header>
       <div id="reading"><strong id="bpm">––</strong> <span data-t="bpm"></span></div>
-      <p id="status" role="status"></p>
-      <p id="hint" class="quiet"></p>
-      <p id="battery" class="quiet" hidden></p>
-      <button id="system-settings" hidden data-t="system_settings"></button>
+      <div id="state">
+        <p id="status" role="status"></p>
+        <p id="hint" class="quiet"></p>
+        <p id="battery" class="quiet" hidden></p>
+        <button id="system-settings" hidden data-t="system_settings"></button>
+      </div>
     </header>
 
-    <section>
-      <h2 data-t="source"></h2>
-      <h3 data-t="sensor"></h3>
-      <div class="row"><button id="search"></button></div>
-      <p id="search-note" class="quiet" role="status" hidden></p>
-      <ul id="sensors"></ul>
-      <h3 data-t="simulator"></h3>
-      <p class="quiet" data-t="simulator_hint"></p>
-      <div id="scenarios" class="choices"></div>
-      <button id="turn-off" hidden data-t="turn_off"></button>
-    </section>
+    <div id="update" class="notice row" role="status" hidden>
+      <span id="update-text"></span>
+      <button data-link="release" data-t="update.open"></button>
+    </div>
 
-    <section>
-      <h2 data-t="overlay"></h2>
-      <label><input type="checkbox" id="overlay-show" /> <span data-t="overlay_show"></span></label>
+    <div id="guide" hidden>
+      <p class="quiet" id="guide-step"></p>
+      <h1 id="guide-title"></h1>
+      <p id="guide-text"></p>
       <div class="row">
-        <button id="overlay-edit"></button>
-        <button id="overlay-reset" data-t="overlay_reset"></button>
+        <button id="guide-back" data-t="guide.back"></button>
+        <button id="guide-next" class="primary"></button>
+        <button id="guide-skip" class="link" data-t="guide.skip"></button>
       </div>
-      <p class="quiet"><span id="hotkey-text"></span> <kbd id="hotkey"></kbd></p>
-      <p class="quiet" data-t="overlay_note"></p>
-    </section>
+    </div>
 
-    <section>
-      <h2 data-t="obs"></h2>
-      <p id="obs-status" role="status"></p>
-      <div class="row">
-        <button id="obs-copy"></button>
-        <button id="obs-port" hidden data-t="obs_port"></button>
+    <div id="tabs" role="tablist">
+      <button role="tab" id="tab-sensor" aria-controls="sensor" data-t="tab.sensor"></button>
+      <button role="tab" id="tab-overlay" aria-controls="overlay" data-t="tab.overlay"></button>
+      <button role="tab" id="tab-obs" aria-controls="obs" data-t="tab.obs"></button>
+      <button role="tab" id="tab-stats" aria-controls="stats" data-t="tab.stats"></button>
+      <button role="tab" id="tab-options" aria-controls="options" data-t="tab.options"></button>
+    </div>
+
+    <main>
+      <section id="sensor" role="tabpanel" aria-labelledby="tab-sensor">
+        <h2 data-t="sensor"></h2>
+        <div class="row"><button id="search"></button></div>
+        <p id="search-note" class="quiet" role="status" hidden></p>
+        <ul id="sensors" class="list"></ul>
+        <h2 data-t="simulator"></h2>
+        <p class="quiet" data-t="simulator_hint"></p>
+        <div id="scenarios" class="row"></div>
+        <button id="turn-off" hidden data-t="turn_off"></button>
+      </section>
+
+      <section id="overlay" role="tabpanel" aria-labelledby="tab-overlay">
+        <label class="check"><input type="checkbox" id="overlay-show" /> <span data-t="overlay_show"></span></label>
+        <div class="row">
+          <button id="overlay-edit"></button>
+          <button id="overlay-reset" data-t="overlay_reset"></button>
+        </div>
+        <p id="hotkey-hint" class="quiet"><span data-t="overlay_hotkey"></span> <kbd id="hotkey"></kbd></p>
+        <p id="exclusive" class="notice" role="status" hidden data-t="help.exclusive"></p>
+        <details id="invisible">
+          <summary data-t="help.title"></summary>
+          <ol>
+            <li data-t="help.borderless"></li>
+            <li data-t="help.shown"></li>
+            <li data-t="help.corner"></li>
+            <li data-t="help.admin" data-system="windows"></li>
+            <li data-t="help.obs"></li>
+          </ol>
+        </details>
+        <div class="look" data-place="overlay"></div>
+      </section>
+
+      <section id="obs" role="tabpanel" aria-labelledby="tab-obs">
+        <p id="obs-status" role="status"></p>
+        <div class="row">
+          <kbd id="obs-link"></kbd>
+          <button id="obs-copy"></button>
+          <button id="obs-port" hidden data-t="obs_port"></button>
+        </div>
+        <p class="quiet" data-t="obs_note"></p>
+        <div class="look" data-place="obs"></div>
+      </section>
+
+      <section id="stats" role="tabpanel" aria-labelledby="tab-stats">
+        <p id="no-sessions" class="quiet" data-t="stats.empty"></p>
+        <p id="stats-note" class="quiet" role="status"></p>
+        <div id="session" hidden>
+          <h2 id="session-title"></h2>
+          <dl class="tiles">
+            <div><dt data-t="stats.min"></dt><dd id="stat-min"></dd></div>
+            <div><dt data-t="stats.average"></dt><dd id="stat-average"></dd></div>
+            <div><dt data-t="stats.max"></dt><dd id="stat-max"></dd></div>
+            <div><dt data-t="stats.time"></dt><dd id="stat-time" class="long"></dd></div>
+          </dl>
+          <div id="chart" tabindex="0"></div>
+          <h2 data-t="stats.zones"></h2>
+          <ul id="zones"></ul>
+          <p class="quiet" data-t="stats.zones_note"></p>
+          <div class="row small">
+            <button id="session-export" data-t="stats.export"></button>
+            <button id="session-delete"></button>
+          </div>
+        </div>
+        <div id="history" hidden>
+          <h2 data-t="stats.history"></h2>
+          <p class="quiet" data-t="stats.history_note"></p>
+          <ul id="sessions"></ul>
+          <div class="row small"><button id="sessions-delete"></button></div>
+        </div>
+      </section>
+
+      <section id="options" role="tabpanel" aria-labelledby="tab-options">
+        <h2 data-t="options.program"></h2>
+        <div class="fields">
+          <label><span data-t="options.language"></span>
+            <select id="language">
+              <option value="" data-t="options.system"></option>
+              <option value="ru">Русский</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="autostart" /> <span data-t="options.autostart"></span></label>
+        <label class="check"><input type="checkbox" id="close-to-tray" /> <span id="close-to-tray-text"></span></label>
+        <label class="check"><input type="checkbox" id="check-updates" /> <span data-t="options.updates"></span></label>
+
+        <h2 data-t="options.hotkeys"></h2>
+        <p class="quiet" data-t="options.hotkeys_note"></p>
+        <ul id="hotkeys" class="list"></ul>
+
+        <h2 data-t="options.zones"></h2>
+        <p class="quiet" data-t="options.zones_note"></p>
+        <div class="row">
+          <label class="check"><input type="radio" name="max-by" value="age" /> <span data-t="options.age"></span></label>
+          <input type="number" id="age" min="5" max="110" />
+        </div>
+        <div class="row">
+          <label class="check"><input type="radio" name="max-by" value="own" /> <span data-t="options.own"></span></label>
+          <input type="number" id="own-max" min="100" max="240" />
+        </div>
+        <p id="max-hr" class="quiet"></p>
+        <h2 data-t="options.history"></h2>
+        <label class="check"><input type="checkbox" id="record" /> <span data-t="options.record"></span></label>
+        <p class="quiet" data-t="options.record_note"></p>
+
+        <h2 data-t="options.help"></h2>
+        <div class="row">
+          <button id="save-log" data-t="options.save_log"></button>
+          <button id="guide-again" data-t="options.guide"></button>
+        </div>
+        <div class="row">
+          <button data-link="problem" data-t="options.problem"></button>
+        </div>
+        <p id="log-note" class="quiet" role="status" data-t="options.log_note"></p>
+      </section>
+    </main>
+
+    <template id="look">
+      <h2 data-t="look.title"></h2>
+      <div class="preview"><div class="stage"></div></div>
+      <div class="row small">
+        <button data-ground="dark" data-t="look.dark"></button>
+        <button data-ground="light" data-t="look.light"></button>
+        <button data-ground="busy" data-t="look.busy"></button>
       </div>
-      <p><kbd id="obs-link"></kbd></p>
-      <p class="quiet" data-t="obs_note"></p>
-    </section>
+      <div class="fields">
+        <label><span data-t="look.theme"></span><select name="theme"></select></label>
+        <label><span data-t="look.color"></span><input type="color" name="color" /></label>
+        <label><span data-t="look.text"></span><input type="color" name="text" /></label>
+        <label><span data-t="look.font"></span><input type="text" name="font" list="fonts" maxlength="80" /></label>
+        <label><span data-t="look.scale"></span><input type="range" name="scale" min="0.4" max="1" step="0.05" /></label>
+        <label><span data-t="look.opacity"></span><input type="range" name="opacity" min="0.2" max="1" step="0.05" /></label>
+      </div>
+      <p class="theme-note quiet"></p>
+      <div class="row small">
+        <button class="defaults" data-t="look.defaults"></button>
+        <button class="create" data-t="look.create"></button>
+        <button class="folder" data-t="look.folder"></button>
+        <button class="reload" data-t="look.reload"></button>
+        <button data-link="themes" data-t="look.docs"></button>
+      </div>
+    </template>
+    <datalist id="fonts">
+      <option value="Arial Black"></option>
+      <option value="Bahnschrift"></option>
+      <option value="Consolas"></option>
+      <option value="Courier New"></option>
+      <option value="Georgia"></option>
+      <option value="Impact"></option>
+      <option value="Menlo"></option>
+      <option value="Trebuchet MS"></option>
+      <option value="Verdana"></option>
+    </datalist>
 
     <footer class="quiet">HeartDeck <span id="version"></span></footer>
     <script src="i18n.js"></script>
+    <script src="overlay/stage.js"></script>
+    <script src="look.js"></script>
     <script src="main.js"></script>
+    <script src="options.js"></script>
+    <script src="stats.js"></script>
   </body>
 </html>

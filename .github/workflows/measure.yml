@@ -1,0 +1,49 @@
+# The packaged app at work for hours on both systems. The numbers go to the README by hand.
+name: measure
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            program: target/release/heartdeck.exe
+            variant: overlay
+            minutes: 60
+          - os: macos-26-intel
+            program: target/release/bundle/macos/HeartDeck.app/Contents/MacOS/heartdeck
+            variant: overlay
+            minutes: 240
+          - os: macos-26-intel
+            program: target/release/bundle/macos/HeartDeck.app/Contents/MacOS/heartdeck
+            variant: hidden
+            minutes: 240
+          - os: macos-26-intel
+            program: target/release/bundle/macos/HeartDeck.app/Contents/MacOS/heartdeck
+            variant: idle
+            minutes: 240
+    name: measure-${{ matrix.os }}-${{ matrix.variant }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install psutil
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: npm run tauri build -- ${{ runner.os == 'macOS' && '--bundles app' || '--no-bundle' }}
+      - if: runner.os == 'Windows'
+        run: python scripts/measure.py ${{ matrix.program }} ${{ matrix.minutes }} ${{ matrix.variant }}
+      # Memory of other processes is only visible to the administrator here.
+      - if: runner.os == 'macOS'
+        run: sudo "$(which python)" scripts/measure.py ${{ matrix.program }} ${{ matrix.minutes }} ${{ matrix.variant }}

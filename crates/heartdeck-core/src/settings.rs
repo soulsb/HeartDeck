@@ -7,7 +7,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::sim::Scenario;
+use crate::{sim::Scenario, themes::Looks, zones::MaxHr};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -23,13 +23,70 @@ pub enum Source {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub source: Option<Source>,
     pub overlay: Overlay,
     /// Port of the OBS page. Chosen once and then kept, because the link is saved in OBS.
     pub port: Option<u16>,
+    pub looks: Looks,
+    pub max_hr: MaxHr,
+    /// Whether sessions are written to the history.
+    pub record: bool,
+    pub hotkeys: Hotkeys,
+    /// `None` follows the system.
+    pub language: Option<Language>,
+    /// Closing the window leaves HeartDeck in the tray.
+    pub close_to_tray: bool,
+    /// The first-run guide was finished or skipped.
+    pub onboarded: bool,
+    /// Ask GitHub about new versions. The only request HeartDeck makes to the internet.
+    pub check_updates: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    Ru,
+    En,
+}
+
+/// Combinations like `Control+Alt+KeyH`. Empty means that there is none.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Hotkeys {
+    /// Starts and ends arranging of the overlay.
+    pub edit: String,
+    /// Shows and hides the overlay.
+    pub toggle: String,
+}
+
+impl Default for Hotkeys {
+    fn default() -> Self {
+        Self {
+            edit: "Control+Alt+KeyH".into(),
+            toggle: "Control+Alt+KeyJ".into(),
+        }
+    }
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            source: None,
+            overlay: Overlay::default(),
+            port: None,
+            looks: Looks::default(),
+            max_hr: MaxHr::default(),
+            record: true,
+            hotkeys: Hotkeys::default(),
+            language: None,
+            close_to_tray: true,
+            onboarded: false,
+            check_updates: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -66,7 +123,7 @@ impl Store {
         let path = dir.join("settings.json");
         let settings = match fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-                eprintln!("settings.json is damaged, using defaults: {error}");
+                log::warn!("settings.json is damaged, using defaults: {error}");
                 let _ = fs::rename(&path, path.with_extension("damaged.json"));
                 Settings::default()
             }),

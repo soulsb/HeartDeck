@@ -1,0 +1,34 @@
+name: Problem / Ошибка
+description: Something does not work / Что-то не работает
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / Что случилось?
+      description: What you did, what you expected, what you saw instead. / Что делал, чего ждал и что получилось.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: HeartDeck version / Версия HeartDeck
+      description: At the bottom of the window. / Внизу окна программы.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System / Система
+      placeholder: Windows 11, macOS 15…
+    validations:
+      required: true
+  - type: input
+    id: sensor
+    attributes:
+      label: Sensor and game, if they matter / Датчик и игра, если это важно
+  - type: textarea
+    id: log
+    attributes:
+      label: Error log / Журнал ошибок
+      description: Settings → Save the error log. It has no heart rate in it. / Настройки → Сохранить журнал ошибок. Пульса в нём нет.

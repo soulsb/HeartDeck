@@ -1,0 +1,32 @@
+name: Sensor / Датчик
+description: Tell whether your sensor works / Расскажи, работает ли твой датчик
+labels: [sensor]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Brand and model / Марка и модель
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Does it work? / Работает?
+      options:
+        - Yes / Да
+        - Partly / Частично
+        - No / Нет
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System / Система
+      placeholder: Windows 11, macOS 15…
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details / Подробности
+      description: Does it reconnect by itself? Is the battery shown? / Переподключается ли сам? Виден ли заряд?
