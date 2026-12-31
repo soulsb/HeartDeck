@@ -6,182 +6,290 @@
     <link rel="stylesheet" href="main.css" />
   </head>
   <body>
-    <header>
-      <div id="reading"><strong id="bpm">––</strong> <span data-t="bpm"></span></div>
-      <div id="state">
-        <p id="status" role="status"></p>
-        <p id="hint" class="quiet"></p>
-        <p id="battery" class="quiet" hidden></p>
-        <button id="system-settings" hidden data-t="system_settings"></button>
+    <svg id="icons" hidden>
+      <symbol id="i-heart" viewBox="0 0 24 24"><path fill="currentColor" d="M12 21C5 15.200 2 12 2 7.900 2 4.900 4.300 3 6.900 3 9 3 10.900 4.200 12 6.100 13.100 4.200 15 3 17.100 3 19.700 3 22 4.900 22 7.900 22 12 19 15.200 12 21Z" /></symbol>
+      <symbol id="i-logo" viewBox="38 44 436 418">
+        <path d="M256 432.600 93.400 270A115 115 0 0 1 256 107.400 115 115 0 0 1 418.600 270Z" fill="currentColor" stroke="currentColor" stroke-width="22" stroke-linejoin="round" />
+        <g fill="none" stroke="var(--detail)" stroke-linecap="round" stroke-linejoin="round"><path d="M172 154v88M128 198h88" stroke-width="40" /><path d="M172 318h50l22-36 24 78 22-42h50" stroke-width="24" /></g>
+        <g fill="var(--detail)"><circle cx="340" cy="152" r="23" /><circle cx="340" cy="244" r="23" /><circle cx="294" cy="198" r="23" /><circle cx="386" cy="198" r="23" /></g>
+      </symbol>
+      <symbol id="i-strap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 10.500 6 9M22.500 10.500 18 9" /><rect x="6" y="6.500" width="12" height="9" rx="4" /></g><circle cx="12" cy="11" r="1.600" fill="currentColor" /></symbol>
+      <symbol id="i-armband" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 2.500v5M16 2.500v5M8 16.500v5M16 16.500v5" /><rect x="5" y="7.500" width="14" height="9" rx="3" /><path d="M10 12h4" /></g></symbol>
+      <symbol id="i-watch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="7" width="12" height="10" rx="3" /><path d="M8.500 7 9 3h6l.5 4M8.500 17l.5 4h6l.5-4M12 10v2.200l1.500 1" /></g></symbol>
+      <symbol id="i-game" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2.500" /><path d="M9 21h6" /></g><rect x="6" y="7" width="6" height="4" rx="1.200" fill="currentColor" /></symbol>
+      <symbol id="i-stream" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7.800 16.200a6 6 0 0 1 0-8.400M16.200 7.800a6 6 0 0 1 0 8.400M4.900 19.100a10 10 0 0 1 0-14.200M19.100 4.900a10 10 0 0 1 0 14.200" /></g><circle cx="12" cy="12" r="2.200" fill="currentColor" /></symbol>
+      <symbol id="i-history" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 13h4l2.500-7 4.500 13 2.500-6H21" /></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h7M17 8h3M4 16h3M13 16h7" /><circle cx="14" cy="8" r="2.600" /><circle cx="10" cy="16" r="2.600" /></g></symbol>
+    </svg>
+
+    <nav id="sidebar" data-tauri-drag-region>
+      <div id="tabs" role="tablist" aria-orientation="vertical">
+        <button role="tab" id="tab-pulse" aria-controls="pulse"><svg><use href="#i-heart" /></svg><span data-t="tab.pulse"></span></button>
+        <button role="tab" id="tab-game" aria-controls="game"><svg><use href="#i-game" /></svg><span data-t="tab.game"></span></button>
+        <button role="tab" id="tab-stream" aria-controls="stream"><svg><use href="#i-stream" /></svg><span data-t="tab.stream"></span></button>
+        <button role="tab" id="tab-stats" aria-controls="stats"><svg><use href="#i-history" /></svg><span data-t="tab.stats"></span></button>
+        <button role="tab" id="tab-options" aria-controls="options"><svg><use href="#i-settings" /></svg><span data-t="tab.options"></span></button>
       </div>
-    </header>
-
-    <div id="update" class="notice row" role="status" hidden>
-      <span id="update-text"></span>
-      <button data-link="release" data-t="update.open"></button>
-    </div>
-
-    <div id="guide" hidden>
-      <p class="quiet" id="guide-step"></p>
-      <h1 id="guide-title"></h1>
-      <p id="guide-text"></p>
-      <div class="row">
-        <button id="guide-back" data-t="guide.back"></button>
-        <button id="guide-next" class="primary"></button>
-        <button id="guide-skip" class="link" data-t="guide.skip"></button>
-      </div>
-    </div>
-
-    <div id="tabs" role="tablist">
-      <button role="tab" id="tab-sensor" aria-controls="sensor" data-t="tab.sensor"></button>
-      <button role="tab" id="tab-overlay" aria-controls="overlay" data-t="tab.overlay"></button>
-      <button role="tab" id="tab-obs" aria-controls="obs" data-t="tab.obs"></button>
-      <button role="tab" id="tab-stats" aria-controls="stats" data-t="tab.stats"></button>
-      <button role="tab" id="tab-options" aria-controls="options" data-t="tab.options"></button>
-    </div>
+      <button id="mini" hidden><svg><use href="#i-heart" /></svg><strong id="mini-bpm"></strong></button>
+    </nav>
 
     <main>
-      <section id="sensor" role="tabpanel" aria-labelledby="tab-sensor">
-        <h2 data-t="sensor"></h2>
-        <div class="row"><button id="search"></button></div>
-        <p id="search-note" class="quiet" role="status" hidden></p>
-        <ul id="sensors" class="list"></ul>
-        <h2 data-t="simulator"></h2>
-        <p class="quiet" data-t="simulator_hint"></p>
-        <div id="scenarios" class="row"></div>
-        <button id="turn-off" hidden data-t="turn_off"></button>
-      </section>
-
-      <section id="overlay" role="tabpanel" aria-labelledby="tab-overlay">
-        <label class="check"><input type="checkbox" id="overlay-show" /> <span data-t="overlay_show"></span></label>
-        <div class="row">
-          <button id="overlay-edit"></button>
-          <button id="overlay-reset" data-t="overlay_reset"></button>
+      <div id="titlebar" data-tauri-drag-region></div>
+      <div id="content">
+        <div id="update" class="banner" role="status" hidden>
+          <span id="update-text"></span>
+          <button data-link="release" data-t="update.open"></button>
         </div>
-        <p id="hotkey-hint" class="quiet"><span data-t="overlay_hotkey"></span> <kbd id="hotkey"></kbd></p>
-        <p id="exclusive" class="notice" role="status" hidden data-t="help.exclusive"></p>
-        <details id="invisible">
-          <summary data-t="help.title"></summary>
-          <ol>
-            <li data-t="help.borderless"></li>
-            <li data-t="help.shown"></li>
-            <li data-t="help.corner"></li>
-            <li data-t="help.admin" data-system="windows"></li>
-            <li data-t="help.obs"></li>
-          </ol>
-        </details>
-        <div class="look" data-place="overlay"></div>
-      </section>
 
-      <section id="obs" role="tabpanel" aria-labelledby="tab-obs">
-        <p id="obs-status" role="status"></p>
-        <div class="row">
-          <kbd id="obs-link"></kbd>
-          <button id="obs-copy"></button>
-          <button id="obs-port" hidden data-t="obs_port"></button>
-        </div>
-        <p class="quiet" data-t="obs_note"></p>
-        <div class="look" data-place="obs"></div>
-      </section>
+        <header id="guide" hidden>
+          <h1 id="guide-title"></h1>
+          <p id="guide-text"></p>
+        </header>
 
-      <section id="stats" role="tabpanel" aria-labelledby="tab-stats">
-        <p id="no-sessions" class="quiet" data-t="stats.empty"></p>
-        <p id="stats-note" class="quiet" role="status"></p>
-        <div id="session" hidden>
-          <h2 id="session-title"></h2>
-          <dl class="tiles">
-            <div><dt data-t="stats.min"></dt><dd id="stat-min"></dd></div>
-            <div><dt data-t="stats.average"></dt><dd id="stat-average"></dd></div>
-            <div><dt data-t="stats.max"></dt><dd id="stat-max"></dd></div>
-            <div><dt data-t="stats.time"></dt><dd id="stat-time" class="long"></dd></div>
-          </dl>
-          <div id="chart" tabindex="0"></div>
-          <h2 data-t="stats.zones"></h2>
-          <ul id="zones"></ul>
-          <p class="quiet" data-t="stats.zones_note"></p>
-          <div class="row small">
-            <button id="session-export" data-t="stats.export"></button>
-            <button id="session-delete"></button>
+        <section id="pulse" role="tabpanel" aria-labelledby="tab-pulse">
+          <div id="hero">
+            <svg id="hero-heart"><use href="#i-logo" /></svg>
+            <div id="reading" hidden><strong id="bpm"></strong><span data-t="bpm"></span></div>
+            <h2 id="status" role="status"></h2>
+            <p id="hint"></p>
+            <button id="system-settings" class="primary" hidden data-t="system_settings"></button>
+            <div id="start" class="actions">
+              <button id="search" class="primary" data-t="sensor_find"></button>
+              <button id="demo-on" class="link" data-t="demo_on"></button>
+            </div>
           </div>
-        </div>
-        <div id="history" hidden>
-          <h2 data-t="stats.history"></h2>
-          <p class="quiet" data-t="stats.history_note"></p>
-          <ul id="sessions"></ul>
-          <div class="row small"><button id="sessions-delete"></button></div>
-        </div>
-      </section>
 
-      <section id="options" role="tabpanel" aria-labelledby="tab-options">
-        <h2 data-t="options.program"></h2>
-        <div class="fields">
-          <label><span data-t="options.language"></span>
-            <select id="language">
-              <option value="" data-t="options.system"></option>
-              <option value="ru">Русский</option>
-              <option value="en">English</option>
-            </select>
-          </label>
-        </div>
-        <label class="check"><input type="checkbox" id="autostart" /> <span data-t="options.autostart"></span></label>
-        <label class="check"><input type="checkbox" id="close-to-tray" /> <span id="close-to-tray-text"></span></label>
-        <label class="check"><input type="checkbox" id="check-updates" /> <span data-t="options.updates"></span></label>
+          <div id="lists">
+            <h3 id="devices-title" data-t="sensor_mine"></h3>
+            <div class="group" id="devices">
+              <ul id="known"></ul>
+              <div class="item" id="demo" hidden>
+                <svg><use href="#i-heart" /></svg>
+                <span class="label"><span data-t="demo"></span><small data-t="demo_note"></small></span>
+                <select id="scenario"></select>
+                <button id="demo-off" data-t="turn_off"></button>
+              </div>
+              <button class="item add" id="add"><span class="label" data-t="sensor_add"></span></button>
+            </div>
 
-        <h2 data-t="options.hotkeys"></h2>
-        <p class="quiet" data-t="options.hotkeys_note"></p>
-        <ul id="hotkeys" class="list"></ul>
+            <div id="found" hidden>
+              <h3><span data-t="sensor_near"></span><i class="spinner"></i></h3>
+              <div class="group">
+                <p id="search-note" role="status"></p>
+                <ul id="sensors"></ul>
+              </div>
+              <div class="actions"><button id="search-stop" class="link" data-t="sensor_stop"></button></div>
+            </div>
 
-        <h2 data-t="options.zones"></h2>
-        <p class="quiet" data-t="options.zones_note"></p>
-        <div class="row">
-          <label class="check"><input type="radio" name="max-by" value="age" /> <span data-t="options.age"></span></label>
-          <input type="number" id="age" min="5" max="110" />
-        </div>
-        <div class="row">
-          <label class="check"><input type="radio" name="max-by" value="own" /> <span data-t="options.own"></span></label>
-          <input type="number" id="own-max" min="100" max="240" />
-        </div>
-        <p id="max-hr" class="quiet"></p>
-        <h2 data-t="options.history"></h2>
-        <label class="check"><input type="checkbox" id="record" /> <span data-t="options.record"></span></label>
-        <p class="quiet" data-t="options.record_note"></p>
+            <div class="group extra" id="home-overlay">
+              <label class="item">
+                <span class="label" data-t="overlay_show"></span>
+                <input type="checkbox" class="switch overlay-show" />
+              </label>
+            </div>
+          </div>
 
-        <h2 data-t="options.help"></h2>
-        <div class="row">
-          <button id="save-log" data-t="options.save_log"></button>
-          <button id="guide-again" data-t="options.guide"></button>
-        </div>
-        <div class="row">
-          <button data-link="problem" data-t="options.problem"></button>
-        </div>
-        <p id="log-note" class="quiet" role="status" data-t="options.log_note"></p>
-      </section>
+          <div id="device" hidden>
+            <button id="device-back" class="link" data-t="device.back"></button>
+            <div class="empty">
+              <svg id="device-icon"><use href="#i-heart" /></svg>
+              <h2 id="device-title"></h2>
+              <p id="device-status" role="status"></p>
+            </div>
+            <div class="group">
+              <label class="item"><span class="label" data-t="device.alias"></span><input type="text" id="device-alias" maxlength="40" /></label>
+              <label class="item"><span class="label" data-t="device.kind"></span>
+                <select id="device-kind">
+                  <option value="strap" data-t="kind.strap"></option>
+                  <option value="armband" data-t="kind.armband"></option>
+                  <option value="watch" data-t="kind.watch"></option>
+                  <option value="other" data-t="kind.other"></option>
+                </select>
+              </label>
+              <div class="item" id="device-battery-row"><span class="label" data-t="battery"></span><span id="device-battery"></span></div>
+            </div>
+            <h3 data-t="device.tip"></h3>
+            <p id="device-tip" class="group padded"></p>
+            <div class="actions">
+              <button id="device-connect" class="primary"></button>
+              <button id="device-forget"></button>
+            </div>
+          </div>
+        </section>
+
+        <section id="game" role="tabpanel" aria-labelledby="tab-game">
+          <p id="exclusive" class="banner" role="status" hidden data-t="help.exclusive"></p>
+          <div class="group extra">
+            <label class="item">
+              <span class="label" data-t="overlay_show"></span>
+              <input type="checkbox" class="switch overlay-show" />
+            </label>
+          </div>
+          <div class="look" data-place="overlay"></div>
+
+          <h3 data-t="place"></h3>
+          <div class="group" id="place">
+            <div class="item">
+              <div id="screen">
+                <button data-corner="top_left"></button>
+                <button data-corner="top_right"></button>
+                <button data-corner="bottom_left"></button>
+                <button data-corner="bottom_right"></button>
+              </div>
+              <div class="label">
+                <span data-t="place_corner"></span>
+                <small><span data-t="place_free"></span><span id="hotkey-hint"><span data-t="place_hotkey"></span> <kbd id="hotkey"></kbd></span></small>
+                <button id="overlay-edit"></button>
+              </div>
+            </div>
+          </div>
+
+          <details class="group extra" id="invisible">
+            <summary data-t="help.title"></summary>
+            <ol>
+              <li data-t="help.borderless"></li>
+              <li data-t="help.corner"></li>
+              <li data-t="help.admin" data-system="windows"></li>
+            </ol>
+          </details>
+        </section>
+
+        <section id="stream" role="tabpanel" aria-labelledby="tab-stream">
+          <ol class="group steps">
+            <li>
+              <span class="label"><span data-t="obs.copy"></span><small id="obs-link"></small></span>
+              <button id="obs-copy" class="primary"></button>
+            </li>
+            <li><span class="label"><span data-t="obs.add"></span><small data-t="obs.add_note"></small></span></li>
+            <li><span class="label"><span data-t="obs.paste"></span><small data-t="obs.paste_note"></small></span></li>
+          </ol>
+          <p id="obs-status" class="note" role="status"></p>
+          <div class="actions" id="obs-port-row" hidden><button id="obs-port" data-t="obs.port"></button></div>
+
+          <div class="group extra">
+            <label class="item">
+              <span class="label" data-t="obs.same"></span>
+              <input type="checkbox" class="switch" id="look-shared" />
+            </label>
+          </div>
+          <div class="look extra" data-place="obs" id="obs-look" hidden></div>
+        </section>
+
+        <section id="stats" role="tabpanel" aria-labelledby="tab-stats">
+          <div id="no-sessions" class="empty">
+            <svg><use href="#i-history" /></svg>
+            <h2 data-t="stats.empty"></h2>
+            <p data-t="stats.empty_note"></p>
+          </div>
+          <div id="session" hidden>
+            <h2 id="session-title"></h2>
+            <dl class="tiles">
+              <div><dt data-t="stats.average"></dt><dd id="stat-average"></dd></div>
+              <div><dt data-t="stats.max"></dt><dd id="stat-max"></dd></div>
+              <div><dt data-t="stats.min"></dt><dd id="stat-min"></dd></div>
+              <div><dt data-t="stats.time"></dt><dd id="stat-time"></dd></div>
+            </dl>
+            <div class="group padded"><div id="chart" tabindex="0"></div></div>
+            <h3 data-t="stats.zones"></h3>
+            <ul id="zones" class="group padded"></ul>
+            <div class="actions">
+              <button id="session-export" data-t="stats.export"></button>
+              <button id="session-delete"></button>
+            </div>
+            <p id="stats-note" class="note" role="status"></p>
+          </div>
+          <div id="history" hidden>
+            <h3 data-t="stats.history"></h3>
+            <ul id="sessions" class="group"></ul>
+            <div class="actions"><button id="sessions-delete" class="link"></button></div>
+          </div>
+        </section>
+
+        <section id="options" role="tabpanel" aria-labelledby="tab-options">
+          <div class="group">
+            <label class="item">
+              <span class="label" data-t="options.language"></span>
+              <select id="language">
+                <option value="" data-t="options.system"></option>
+                <option value="ru">Русский</option>
+                <option value="en">English</option>
+              </select>
+            </label>
+            <div class="item">
+              <span class="label" data-t="options.appearance"></span>
+              <div class="segments" role="radiogroup">
+                <label><input type="radio" name="appearance" value="" /><span data-t="options.system"></span></label>
+                <label><input type="radio" name="appearance" value="light" /><span data-t="options.light"></span></label>
+                <label><input type="radio" name="appearance" value="dark" /><span data-t="options.dark"></span></label>
+              </div>
+            </div>
+            <label class="item"><span class="label" data-t="options.autostart"></span><input type="checkbox" class="switch" id="autostart" /></label>
+            <label class="item"><span class="label"><span data-t="options.background"></span><small id="close-to-tray-text"></small></span><input type="checkbox" class="switch" id="close-to-tray" /></label>
+            <label class="item"><span class="label"><span data-t="options.record"></span><small data-t="options.record_note"></small></span><input type="checkbox" class="switch" id="record" /></label>
+            <label class="item"><span class="label"><span data-t="options.updates"></span><small data-t="options.updates_note"></small></span><input type="checkbox" class="switch" id="check-updates" /></label>
+          </div>
+
+          <h3 data-t="options.hotkeys"></h3>
+          <ul id="hotkeys" class="group"></ul>
+
+          <h3 data-t="options.zones"></h3>
+          <div class="group">
+            <div class="item">
+              <span class="label"><span data-t="options.max"></span><small id="max-hr"></small></span>
+              <div class="segments" role="radiogroup">
+                <label><input type="radio" name="max-by" value="age" /><span data-t="options.age"></span></label>
+                <label><input type="radio" name="max-by" value="own" /><span data-t="options.own"></span></label>
+              </div>
+            </div>
+            <label class="item" id="age-row"><span class="label" data-t="options.age_field"></span><input type="number" id="age" min="5" max="110" /></label>
+            <label class="item" id="own-row"><span class="label" data-t="options.own_field"></span><input type="number" id="own-max" min="100" max="240" /></label>
+          </div>
+
+          <h3 data-t="options.help"></h3>
+          <div class="group">
+            <button class="item" id="guide-again"><span class="label" data-t="options.guide"></span></button>
+            <button class="item" data-link="problem"><span class="label" data-t="options.problem"></span></button>
+            <button class="item" id="save-log"><span class="label"><span data-t="options.save_log"></span><small id="log-note" role="status" data-t="options.log_note"></small></span></button>
+          </div>
+          <p class="note">HeartDeck <span id="version"></span></p>
+        </section>
+      </div>
+
+      <footer id="guide-bar" hidden>
+        <button id="guide-back" data-t="guide.back"></button>
+        <span id="guide-dots" role="img"><i></i><i></i><i></i></span>
+        <button id="guide-next" class="primary"></button>
+      </footer>
     </main>
 
     <template id="look">
-      <h2 data-t="look.title"></h2>
-      <div class="preview"><div class="stage"></div></div>
-      <div class="row small">
-        <button data-ground="dark" data-t="look.dark"></button>
-        <button data-ground="light" data-t="look.light"></button>
-        <button data-ground="busy" data-t="look.busy"></button>
+      <div class="preview">
+        <div class="stage"></div>
+        <div class="grounds">
+          <button data-ground="dark"></button>
+          <button data-ground="light"></button>
+          <button data-ground="busy"></button>
+        </div>
       </div>
-      <div class="fields">
-        <label><span data-t="look.theme"></span><select name="theme"></select></label>
-        <label><span data-t="look.color"></span><input type="color" name="color" /></label>
-        <label><span data-t="look.text"></span><input type="color" name="text" /></label>
-        <label><span data-t="look.font"></span><input type="text" name="font" list="fonts" maxlength="80" /></label>
-        <label><span data-t="look.scale"></span><input type="range" name="scale" min="0.4" max="1" step="0.05" /></label>
-        <label><span data-t="look.opacity"></span><input type="range" name="opacity" min="0.2" max="1" step="0.05" /></label>
+      <div class="themes"></div>
+      <p class="theme-note note"></p>
+      <div class="group">
+        <div class="item"><span class="label" data-t="look.color"></span><div class="swatches"></div></div>
+        <label class="item size"><span class="label" data-t="look.size"></span><input type="range" name="size" min="120" max="600" step="10" /></label>
+        <label class="item"><span class="label" data-t="look.opacity"></span><input type="range" name="opacity" min="0.2" max="1" step="0.05" /></label>
       </div>
-      <p class="theme-note quiet"></p>
-      <div class="row small">
-        <button class="defaults" data-t="look.defaults"></button>
-        <button class="create" data-t="look.create"></button>
-        <button class="folder" data-t="look.folder"></button>
-        <button class="reload" data-t="look.reload"></button>
-        <button data-link="themes" data-t="look.docs"></button>
-      </div>
+      <details class="group extra">
+        <summary data-t="look.more"></summary>
+        <label class="item"><span class="label" data-t="look.text"></span><input type="color" name="text" /></label>
+        <label class="item"><span class="label" data-t="look.font"></span><input type="text" name="font" list="fonts" maxlength="80" /></label>
+        <div class="item">
+          <span class="label"><span data-t="look.own"></span><small><button class="docs link" data-link="themes" data-t="look.docs"></button></small></span>
+          <button class="create" data-t="look.create"></button>
+          <button class="folder" data-t="look.folder"></button>
+          <button class="reload" data-t="look.reload"></button>
+        </div>
+        <div class="item"><span class="label" data-t="look.defaults_label"></span><button class="defaults" data-t="look.defaults"></button></div>
+      </details>
     </template>
     <datalist id="fonts">
       <option value="Arial Black"></option>
@@ -195,8 +303,8 @@
       <option value="Verdana"></option>
     </datalist>
 
-    <footer class="quiet">HeartDeck <span id="version"></span></footer>
     <script src="i18n.js"></script>
+    <script src="tools.js"></script>
     <script src="overlay/stage.js"></script>
     <script src="look.js"></script>
     <script src="main.js"></script>

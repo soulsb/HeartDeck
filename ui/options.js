@@ -1,9 +1,7 @@
 "use strict";
 
-// The "Settings" tab and the guide of the first run.
+// The "Settings" page and the guide of the first run.
 
-const MAC = navigator.platform.startsWith("Mac");
-const WINDOWS = navigator.platform.startsWith("Win");
 for (const node of document.querySelectorAll("[data-system=windows]")) node.hidden = !WINDOWS;
 $("close-to-tray-text").textContent = t(MAC ? "options.menu_bar" : "options.tray");
 
@@ -12,16 +10,19 @@ function setField(input, value) {
   if (input !== document.activeElement) input.value = value;
 }
 const maxBy = [...document.querySelectorAll("[name=max-by]")];
+const appearances = [...document.querySelectorAll("[name=appearance]")];
 function onOptions(app) {
   const { max_hr, max_bpm, record } = app;
   for (const radio of maxBy) radio.checked = radio.value === max_hr.by;
-  $("age").disabled = max_hr.by !== "age";
-  $("own-max").disabled = max_hr.by !== "own";
+  $("age-row").hidden = max_hr.by !== "age";
+  $("own-row").hidden = max_hr.by !== "own";
   setField($("age"), max_hr.age ?? ($("age").value || 30));
   setField($("own-max"), max_hr.bpm ?? ($("own-max").value || max_bpm));
-  $("max-hr").textContent = `${t("options.max")} ${max_bpm} ${t("bpm")}`;
+  $("max-hr").textContent = `${max_bpm} ${t("bpm")}`;
   $("record").checked = record;
   $("language").value = app.language_chosen ?? "";
+  for (const radio of appearances) radio.checked = radio.value === (app.appearance ?? "");
+  useAppearance(app.appearance);
   $("autostart").checked = app.autostart;
   $("close-to-tray").checked = app.close_to_tray;
   $("check-updates").checked = app.check_updates;
@@ -44,6 +45,9 @@ for (const input of [...maxBy, $("age"), $("own-max")]) input.addEventListener("
 $("record").addEventListener("change", (e) => invoke("set_recording", { on: e.target.checked }));
 
 $("language").addEventListener("change", (e) => invoke("set_language", { language: e.target.value || null }));
+for (const radio of appearances) {
+  radio.addEventListener("change", () => invoke("set_appearance", { appearance: radio.value || null }));
+}
 $("autostart").addEventListener("change", (e) => invoke("set_autostart", { on: e.target.checked }));
 $("close-to-tray").addEventListener("change", (e) => invoke("set_close_to_tray", { on: e.target.checked }));
 $("check-updates").addEventListener("change", (e) => invoke("set_check_updates", { on: e.target.checked }));
@@ -124,9 +128,9 @@ function listHotkeys() {
         {},
         make(
           "span",
-          { className: "name" },
+          { className: "label" },
           t(`options.${action}`),
-          make("span", { className: "note", role: "status", textContent: note ? t(`options.${note}`) : "" }),
+          make("span", { className: "problem", role: "status", textContent: note ? t(`options.${note}`) : "" }),
         ),
         make("kbd", { textContent: keys ? showKeys(keys) : t("options.none") }),
         change,
@@ -164,20 +168,23 @@ addEventListener(
 );
 
 // The guide leads through the real tabs instead of having a copy of every control.
-const STEPS = ["sensor", "overlay", "obs"];
+const STEPS = ["pulse", "game", "stream"];
 let step = Number(sessionStorage.getItem("step") ?? 0);
 
 function showGuide() {
   const on = !app.onboarded;
-  $("guide").hidden = !on;
-  $("tabs").hidden = on;
+  $("guide").hidden = $("guide-bar").hidden = !on;
   document.body.classList.toggle("guided", on);
   if (!on) return;
-  $("guide-step").textContent = t("guide.step").replace("{n}", step + 1);
   $("guide-title").textContent = t(`guide.${step + 1}`);
   $("guide-text").textContent = t(`guide.text${step + 1}`);
+  $("guide-dots").ariaLabel = t("guide.step").replace("{n}", step + 1);
+  for (const [i, dot] of [...$("guide-dots").children].entries()) dot.classList.toggle("on", i === step);
   $("guide-back").hidden = step === 0;
-  $("guide-next").textContent = t(step === 2 ? "guide.done" : "guide.next");
+  // Without a sensor the way on is open too, but the button to press first is the other one.
+  const later = step === 0 && app.source === null;
+  $("guide-next").textContent = t(step === 2 ? "guide.done" : later ? "guide.later" : "guide.next");
+  $("guide-next").classList.toggle("primary", !later);
   if ($(STEPS[step]).hidden) openTab(STEPS[step]);
 }
 function goTo(next) {
@@ -185,12 +192,11 @@ function goTo(next) {
   sessionStorage.setItem("step", step);
   showGuide();
 }
-function endGuide() {
-  invoke("set_onboarded", { on: true });
+async function endGuide() {
+  await invoke("set_onboarded", { on: true });
   goTo(0);
-  openTab("sensor");
+  openTab("pulse");
 }
 $("guide-back").addEventListener("click", () => goTo(step - 1));
 $("guide-next").addEventListener("click", () => (step === 2 ? endGuide() : goTo(step + 1)));
-$("guide-skip").addEventListener("click", endGuide);
 $("guide-again").addEventListener("click", () => invoke("set_onboarded", { on: false }));

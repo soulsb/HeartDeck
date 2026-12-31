@@ -1,9 +1,9 @@
 //! The transparent window above the game.
 
-use heartdeck_core::settings::{Overlay, MIN_SIZE};
+use heartdeck_core::settings::{Corner, Overlay, MIN_SIZE};
 use tauri::{
-    utils::config::BackgroundThrottlingPolicy, AppHandle, LogicalSize, Manager, PhysicalPosition,
-    WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    utils::config::BackgroundThrottlingPolicy, AppHandle, LogicalSize, Manager, Monitor,
+    PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
 const LABEL: &str = "overlay";
@@ -51,29 +51,102 @@ fn window(handle: &AppHandle) -> Option<WebviewWindow> {
 pub fn place(handle: &AppHandle, settings: &Overlay) {
     let Some(window) = window(handle) else { return };
     let _ = window.set_size(LogicalSize::new(settings.size.0, settings.size.1));
-    let screens: Vec<Screen> = window
-        .available_monitors()
-        .unwrap_or_default()
-        .iter()
-        .map(|m| Screen {
-            origin: (m.position().x, m.position().y),
-            size: (m.size().width as i32, m.size().height as i32),
-        })
-        .collect();
     let position = settings
         .position
-        .filter(|p| on_any_screen(*p, &screens))
-        .unwrap_or_else(|| {
-            let primary = window.primary_monitor().ok().flatten();
-            let origin = primary.map_or((0, 0), |m| (m.position().x, m.position().y));
-            (origin.0 + MARGIN, origin.1 + MARGIN)
-        });
+        .filter(|p| on_any_screen(*p, &screens(&window)))
+        .or_else(|| {
+            let primary = Screen::from(&window.primary_monitor().ok().flatten()?);
+            let corner = settings.corner.unwrap_or(Corner::TopLeft);
+            Some(primary.corner(corner, settings.size))
+        })
+        .unwrap_or((MARGIN, MARGIN));
     let _ = window.set_position(PhysicalPosition::new(position.0, position.1));
 }
 
+/// In physical pixels.
 struct Screen {
     origin: (i32, i32),
     size: (i32, i32),
+    scale: f64,
+}
+
+impl From<&Monitor> for Screen {
+    fn from(m: &Monitor) -> Self {
+        Self {
+            origin: (m.position().x, m.position().y),
+            size: (m.size().width as i32, m.size().height as i32),
+            scale: m.scale_factor(),
+        }
+    }
+}
+
+impl Screen {
+    fn physical(&self, size: (f64, f64)) -> (i32, i32) {
+        (
+            (size.0 * self.scale).round() as i32,
+            (size.1 * self.scale).round() as i32,
+        )
+    }
+
+    /// Where a window of the given logical size stands in the corner.
+    fn corner(&self, corner: Corner, size: (f64, f64)) -> (i32, i32) {
+        let size = self.physical(size);
+        let right = matches!(corner, Corner::TopRight | Corner::BottomRight);
+        let bottom = matches!(corner, Corner::BottomLeft | Corner::BottomRight);
+        let along = |far: bool, origin: i32, screen: i32, window: i32| {
+            if far {
+                origin + screen - window - MARGIN
+            } else {
+                origin + MARGIN
+            }
+        };
+        (
+            along(right, self.origin.0, self.size.0, size.0),
+            along(bottom, self.origin.1, self.size.1, size.1),
+        )
+    }
+
+    /// Where the window moves when its size changes: the edge nearer to the side of the screen stays.
+    fn scaled(&self, position: (i32, i32), old: (f64, f64), new: (f64, f64)) -> (i32, i32) {
+        let (old, new) = (self.physical(old), self.physical(new));
+        let along = |at: i32, origin: i32, screen: i32, old: i32, new: i32| {
+            if at + old / 2 > origin + screen / 2 {
+                at + old - new
+            } else {
+                at
+            }
+        };
+        (
+            along(position.0, self.origin.0, self.size.0, old.0, new.0),
+            along(position.1, self.origin.1, self.size.1, old.1, new.1),
+        )
+    }
+}
+
+fn screens(window: &WebviewWindow) -> Vec<Screen> {
+    let monitors = window.available_monitors().unwrap_or_default();
+    monitors.iter().map(Screen::from).collect()
+}
+
+/// The screen with the overlay on it, or the main one.
+fn screen(window: &WebviewWindow) -> Option<Screen> {
+    let monitor = window.current_monitor().ok().flatten();
+    let monitor = monitor.or_else(|| window.primary_monitor().ok().flatten())?;
+    Some(Screen::from(&monitor))
+}
+
+pub fn corner_position(handle: &AppHandle, corner: Corner, size: (f64, f64)) -> Option<(i32, i32)> {
+    Some(screen(&window(handle)?)?.corner(corner, size))
+}
+
+/// `None` leaves the choice to `place`.
+pub fn scaled_position(
+    handle: &AppHandle,
+    settings: &Overlay,
+    size: (f64, f64),
+) -> Option<(i32, i32)> {
+    let screen = screen(&window(handle)?)?;
+    Some(screen.scaled(settings.position?, settings.size, size))
 }
 
 /// The corner alone is not enough: a window hanging off the edge by a few pixels is
@@ -224,19 +297,49 @@ mod tests {
         let laptop = Screen {
             origin: (0, 0),
             size: (1920, 1080),
+            scale: 1.0,
         };
         let left = Screen {
             origin: (-2560, 0),
             size: (2560, 1440),
+            scale: 1.0,
         };
         assert!(on_any_screen((-2000, 100), &[left, laptop]));
         let laptop = [Screen {
             origin: (0, 0),
             size: (1920, 1080),
+            scale: 1.0,
         }];
         assert!(!on_any_screen((-2000, 100), &laptop));
         assert!(on_any_screen((-10, -10), &laptop));
         assert!(!on_any_screen((1900, 100), &laptop));
         assert!(!on_any_screen((0, 0), &[]));
+    }
+
+    #[test]
+    fn corners_keep_the_same_distance_and_survive_another_size() {
+        let screen = Screen {
+            origin: (100, 0),
+            size: (2880, 1800),
+            scale: 2.0,
+        };
+        let (small, large) = ((220.0, 88.0), (440.0, 176.0));
+        for corner in [
+            Corner::TopLeft,
+            Corner::TopRight,
+            Corner::BottomLeft,
+            Corner::BottomRight,
+        ] {
+            let at = screen.corner(corner, small);
+            assert_eq!(
+                screen.scaled(at, small, large),
+                screen.corner(corner, large)
+            );
+        }
+        assert_eq!(screen.corner(Corner::TopLeft, small), (148, 48));
+        assert_eq!(
+            screen.corner(Corner::BottomRight, small),
+            (100 + 2880 - 440 - 48, 1800 - 176 - 48)
+        );
     }
 }

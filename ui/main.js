@@ -1,154 +1,296 @@
 "use strict";
 
-const { core, event } = window.__TAURI__;
-const $ = (id) => document.getElementById(id);
-const invoke = core.invoke;
+// The window itself, the "Heart rate" page with the sensors, and the "Stream" page.
 
-function make(tag, attributes = {}, ...children) {
-  const node = document.createElement(tag);
-  Object.assign(node, attributes);
-  node.append(...children);
-  return node;
-}
+const { core, event } = window.__TAURI__;
+const invoke = core.invoke;
 
 addEventListener("error", (e) => invoke("log_error", { message: `${e.message} ${e.filename}:${e.lineno}` }));
 addEventListener("unhandledrejection", (e) => invoke("log_error", { message: String(e.reason) }));
 
+/** For the many small things that are only rebuilt when they change. */
+function onceFor(draw) {
+  let last = null;
+  return (...values) => {
+    const key = JSON.stringify(values);
+    if (key === last) return;
+    last = key;
+    draw(...values);
+  };
+}
+
 const tabs = [...document.querySelectorAll("#tabs [role=tab]")];
+const pageOf = (tab) => tab.getAttribute("aria-controls");
 function openTab(id) {
   // Survives the redraw after a change of the language.
   sessionStorage.setItem("tab", id);
   for (const tab of tabs) {
-    const chosen = tab.getAttribute("aria-controls") === id;
+    const chosen = pageOf(tab) === id;
     tab.ariaSelected = String(chosen);
     tab.tabIndex = chosen ? 0 : -1;
-    $(tab.getAttribute("aria-controls")).hidden = !chosen;
+    $(pageOf(tab)).hidden = !chosen;
   }
+  $("content").scrollTop = 0;
+  showDevice(null);
   showStats(id === "stats");
   previewHeart();
+  showMini();
 }
 for (const [i, tab] of tabs.entries()) {
-  tab.addEventListener("click", () => openTab(tab.getAttribute("aria-controls")));
+  // Read out also when a narrow window hides the words.
+  tab.title = tab.textContent;
+  tab.addEventListener("click", () => openTab(pageOf(tab)));
   tab.addEventListener("keydown", (e) => {
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (!step) return;
+    e.preventDefault();
     const next = tabs[(i + step + tabs.length) % tabs.length];
     next.focus();
     next.click();
   });
 }
-const scenarios = ["tour", "rest", "load", "spike", "dropout"].map((scenario) => {
-  const button = document.createElement("button");
-  button.textContent = t(`scenario.${scenario}`);
-  button.addEventListener("click", () => invoke("set_source", { source: { kind: "simulator", scenario } }));
-  $("scenarios").append(button);
-  return { scenario, button };
-});
-
-function onHeart(state) {
-  previewHeart(state);
-  $("bpm").textContent = state.bpm ?? "––";
-  $("status").textContent = [t(`status.${state.status}`), state.device].filter(Boolean).join(" · ");
-  $("hint").textContent = t(`hint.${state.status}`);
-  const blocked = ["bluetooth_off", "no_permission"].includes(state.status) ? state.status : null;
-  $("system-settings").hidden = !blocked;
-  $("system-settings").dataset.permission = String(blocked === "no_permission");
-  $("battery").hidden = state.battery === null;
-  $("battery").textContent = `${t("battery")}: ${state.battery}%`;
-}
-
-let search = { active: false, problem: null, devices: [] };
-function onSearch(next) {
-  search = next;
-  $("search").textContent = t(search.active ? "sensor_stop" : "sensor_find");
-  const note = search.problem
-    ? `${t(`status.${search.problem}`)}. ${t(`hint.${search.problem}`)}`
-    : search.active && t(search.devices.length ? "sensor_looking" : "sensor_none");
-  $("search-note").hidden = !note;
-  $("search-note").textContent = note || "";
-  showSensors();
-}
-
-// Rebuilt only when the content changes, so a click never lands on a button that is being replaced.
-let shownSensors = "";
-function showSensors() {
-  const chosen = app?.source?.kind === "bluetooth" ? app.source : null;
-  const list = search.devices.map(({ id, name }) => ({ id, name: name ?? `${t("sensor_unnamed")} ${id.slice(-5)}` }));
-  if (chosen && !list.some((d) => d.id === chosen.id)) list.unshift(chosen);
-  const key = JSON.stringify([list, chosen?.id]);
-  if (key === shownSensors) return;
-  shownSensors = key;
-  $("sensors").replaceChildren(
-    ...list.map(({ id, name }) => {
-      const row = document.createElement("li");
-      const label = document.createElement("span");
-      label.className = "name";
-      label.textContent = name;
-      row.append(label);
-      if (id === chosen?.id) {
-        const mark = document.createElement("span");
-        mark.className = "quiet";
-        mark.textContent = t("sensor_chosen");
-        row.append(mark);
-      } else {
-        const button = document.createElement("button");
-        button.textContent = t("sensor_connect");
-        button.addEventListener("click", () => {
-          invoke("set_source", { source: { kind: "bluetooth", id, name } });
-          invoke("search_sensors", { on: false });
-        });
-        row.append(button);
-      }
-      return row;
-    }),
-  );
-}
+$("mini").addEventListener("click", () => openTab("pulse"));
 
 let app = null;
-function onApp(next) {
-  app = next;
-  useLanguage(app.language);
-  for (const { scenario, button } of scenarios) {
-    button.ariaPressed = String(app.source?.kind === "simulator" && app.source.scenario === scenario);
-  }
-  showSensors();
-  $("turn-off").hidden = app.source === null;
-  $("overlay-show").checked = app.overlay_visible;
-  $("overlay-edit").textContent = t(app.overlay_editing ? "overlay_done" : "overlay_edit");
-  $("overlay-edit").ariaPressed = String(app.overlay_editing);
-  $("version").textContent = app.version;
-  onOptions(app);
-}
+let heart = { status: "idle", bpm: null, battery: null, device: null };
+let search = { active: false, problem: null, devices: [] };
 
-function onServer(server) {
-  $("obs-link").textContent = server.port ? `http://127.0.0.1:${server.port}/` : "…";
-  $("obs-status").textContent = server.busy
-    ? t("obs_busy")
-    : [t("obs_ready"), server.clients && `${t("obs_clients")} ${server.clients}`].filter(Boolean).join(". ");
-  $("obs-port").hidden = !server.busy;
-}
+// Sensors
 
-const copyLabel = (key) => ($("obs-copy").textContent = t(key));
-copyLabel("obs_copy");
-$("obs-copy").addEventListener("click", async () => {
-  await invoke("copy_obs_link");
-  copyLabel("obs_copied");
-  setTimeout(copyLabel, 1500, "obs_copy");
+function guessKind(name) {
+  if (/watch|forerunner|fenix|venu|vivo|epix|amazfit|band \d|galaxy|suunto|часы/i.test(name)) return "watch";
+  if (/oh1|verity|rhythm|scosche|armband|hw\d|tickr fit/i.test(name)) return "armband";
+  if (/polar h\d|hrm|tickr|strap|h\d{2,}|h6|garmin|magene|coospo|heart ?rate/i.test(name)) return "strap";
+  return "other";
+}
+const kindOf = (device) => device.kind ?? guessKind(device.name);
+const nameOf = (device) => device.alias || device.name;
+/** The name the user gave to a sensor that calls itself `name`. */
+const ownName = (name) => nameOf(app?.devices.find((d) => d.name === name) ?? { name });
+const usedId = () => (app?.source?.kind === "bluetooth" ? app.source.id : null);
+
+function icon(kind) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", `#i-${kind === "other" ? "heart" : kind}`);
+  svg.append(use);
+  return svg;
+}
+function connect({ id, name }) {
+  invoke("set_source", { source: { kind: "bluetooth", id, name } });
+  invoke("search_sensors", { on: false });
+}
+const stateOf = (device) =>
+  device.id !== usedId()
+    ? t("sensor_off")
+    : [t(`status.${heart.status}`), heart.battery !== null && `${heart.battery}%`].filter(Boolean).join(" · ");
+
+const listKnown = onceFor((devices, used) => {
+  $("known").replaceChildren(
+    ...devices.map((device) => {
+      const note = make("small");
+      note.dataset.device = device.id;
+      const use = make("button", { className: "use" }, icon(kindOf(device)), make("span", { className: "label" }, nameOf(device), note));
+      use.addEventListener("click", () => (device.id === used ? showDevice(device.id) : connect(device)));
+      const label = `${t("sensor_about")}: ${nameOf(device)}`;
+      const about = make("button", { className: "about", ariaLabel: label, title: t("sensor_about") }, make("i", { textContent: "i" }));
+      about.addEventListener("click", () => showDevice(device.id));
+      return make("li", { className: device.id === used ? "on" : "" }, use, about);
+    }),
+  );
 });
-$("obs-port").addEventListener("click", () => invoke("change_port"));
+// Rebuilt only when the content changes, so a click never lands on a button that is being replaced.
+const listFound = onceFor((found) => {
+  $("sensors").replaceChildren(
+    ...found.map(({ id, name }) => {
+      const title = name ?? `${t("sensor_unnamed")} ${id.slice(-5)}`;
+      const button = make("button", { textContent: t("sensor_connect") });
+      button.addEventListener("click", () => connect({ id, name: title }));
+      return make("li", {}, icon(guessKind(title)), make("span", { className: "label", textContent: title }), button);
+    }),
+  );
+});
 
-$("search").addEventListener("click", () => invoke("search_sensors", { on: !search.active }));
+/** Everything on the "Heart rate" page follows from the program, the sensor and the search. */
+function showPulse() {
+  if (!app) return;
+  const { source, devices } = app;
+  const live = heart.bpm !== null;
+  const fresh = source === null && devices.length === 0;
+  const demo = source?.kind === "simulator";
+  // Without a chosen sensor the search is all there is to report about.
+  const status = (source === null && search.problem) || heart.status;
+
+  $("pulse").classList.toggle("live", live);
+  $("reading").hidden = !live;
+  $("bpm").textContent = heart.bpm ?? "";
+  $("pulse").style.setProperty("--beat", live ? `${60 / heart.bpm}s` : "1s");
+  // While there is a heart rate, the only other thing worth saying is where it comes from.
+  $("status").textContent = live
+    ? demo ? t("demo") : ownName(source?.name ?? "")
+    : search.active && source === null ? t("status.searching") : t(`status.${status}`);
+  $("hint").textContent = live
+    ? ""
+    : status === "idle"
+      ? search.active ? t("hint.searching") : t(fresh ? "hint.idle" : "hint.known")
+      : t(source === null && status === "bluetooth_off" ? "hint.bluetooth_search" : `hint.${status}`);
+  const blocked = ["bluetooth_off", "no_permission"].includes(status) ? status : null;
+  $("system-settings").hidden = !blocked;
+  $("system-settings").dataset.permission = String(blocked === "no_permission");
+
+  $("start").hidden = !fresh || search.active;
+  $("search").classList.toggle("primary", !blocked);
+  $("found").hidden = !search.active && (!search.problem || source === null);
+  $("devices-title").hidden = devices.length === 0;
+  $("devices").hidden = fresh;
+  $("home-overlay").hidden = fresh;
+  $("add").hidden = search.active;
+  $("demo").hidden = !demo;
+  if (demo) $("scenario").value = source.scenario;
+
+  listKnown(devices, usedId());
+  for (const note of $("known").querySelectorAll("small")) note.textContent = stateOf({ id: note.dataset.device });
+
+  const found = search.devices.filter(({ id }) => !devices.some((d) => d.id === id));
+  listFound(found);
+  const note = search.problem
+    ? `${t(`status.${search.problem}`)}. ${t(`hint.${search.problem}`)}`
+    : found.length ? "" : t("sensor_none");
+  $("search-note").hidden = !note;
+  if ($("search-note").textContent !== note) $("search-note").textContent = note;
+  $("found").querySelector(".spinner").hidden = !search.active;
+  $("search-stop").hidden = !search.active;
+  updateDevice();
+  showMini();
+}
+function showMini() {
+  $("mini").hidden = heart.bpm === null || !$("pulse").hidden;
+  $("mini-bpm").textContent = heart.bpm ?? "";
+}
+
+// The page of one sensor
+
+let openDevice = null;
+const device = () => app?.devices.find((d) => d.id === openDevice);
+function showDevice(id) {
+  openDevice = id;
+  $("hero").hidden = $("lists").hidden = id !== null;
+  $("device").hidden = id === null;
+  if (id === null) return;
+  $("device-alias").value = device().alias;
+  $("device-alias").placeholder = device().name;
+  $("content").scrollTop = 0;
+  updateDevice();
+}
+function updateDevice() {
+  if (openDevice === null) return;
+  const now = device();
+  if (!now) return showDevice(null);
+  const used = now.id === usedId();
+  const kind = kindOf(now);
+  $("device-icon").firstElementChild.setAttribute("href", `#i-${kind === "other" ? "heart" : kind}`);
+  $("device-title").textContent = nameOf(now);
+  $("device-status").textContent = t(used ? `status.${heart.status}` : "sensor_off");
+  $("device-kind").value = kind;
+  $("device-battery-row").hidden = !used || heart.battery === null;
+  $("device-battery").textContent = `${heart.battery}%`;
+  $("device-tip").textContent = t(`tip.${kind}`);
+  $("device-connect").textContent = t(used ? "device.disconnect" : "device.connect");
+  $("device-connect").classList.toggle("primary", !used);
+}
+function describe(change) {
+  const { id, alias, kind } = { ...device(), ...change };
+  invoke("describe_device", { id, alias, kind });
+}
+$("device-back").addEventListener("click", () => showDevice(null));
+$("device-alias").addEventListener("input", (e) => describe({ alias: e.target.value }));
+$("device-alias").addEventListener("keydown", (e) => e.key === "Enter" && e.target.blur());
+$("device-kind").addEventListener("change", (e) => describe({ kind: e.target.value }));
+$("device-connect").addEventListener("click", () => {
+  if (openDevice === usedId()) invoke("set_source", { source: null });
+  else connect(device());
+});
+twice($("device-forget"), "device.forget", () => invoke("forget_device", { id: openDevice }));
+
+// Buttons of the page
+
+const find = () => invoke("search_sensors", { on: true });
+$("search").addEventListener("click", find);
+$("add").addEventListener("click", find);
+$("search-stop").addEventListener("click", () => invoke("search_sensors", { on: false }));
 $("system-settings").addEventListener("click", (e) =>
   invoke("open_bluetooth_settings", { permission: e.target.dataset.permission === "true" }),
 );
-$("turn-off").addEventListener("click", () => invoke("set_source", { source: null }));
-$("overlay-show").addEventListener("change", (e) => invoke("show_overlay", { visible: e.target.checked }));
+const simulate = (scenario) => invoke("set_source", { source: { kind: "simulator", scenario } });
+$("scenario").append(...["tour", "rest", "load", "spike", "dropout"].map((s) => new Option(t(`scenario.${s}`), s)));
+$("scenario").ariaLabel = t("demo_scenario");
+$("scenario").addEventListener("change", (e) => simulate(e.target.value));
+$("demo-on").addEventListener("click", () => simulate("tour"));
+$("demo-off").addEventListener("click", () => invoke("set_source", { source: null }));
+
+// The window above the game
+
+const overlaySwitches = [...document.querySelectorAll(".overlay-show")];
+for (const input of overlaySwitches) {
+  input.addEventListener("change", () => invoke("show_overlay", { visible: input.checked }));
+}
 $("overlay-edit").addEventListener("click", () => invoke("edit_overlay", { editing: !app.overlay_editing }));
-$("overlay-reset").addEventListener("click", () => invoke("reset_overlay"));
+const corners = [...document.querySelectorAll("[data-corner]")];
+for (const button of corners) {
+  const { corner } = button.dataset;
+  button.ariaLabel = button.title = t(`corner.${corner}`);
+  button.addEventListener("click", () => invoke("send_overlay", { corner }));
+}
+
+function onHeart(state) {
+  heart = state;
+  previewHeart(state);
+  showPulse();
+}
+function onSearch(next) {
+  search = next;
+  showPulse();
+}
+function onApp(next) {
+  app = next;
+  useLanguage(app.language);
+  for (const input of overlaySwitches) input.checked = app.overlay_visible;
+  $("overlay-edit").textContent = t(app.overlay_editing ? "overlay_done" : "overlay_edit");
+  $("overlay-edit").classList.toggle("primary", app.overlay_editing);
+  for (const button of corners) button.ariaPressed = String(button.dataset.corner === app.overlay_corner);
+  lookEditors[0].setWidth(app.overlay_width);
+  $("look-shared").checked = app.look_shared;
+  $("obs-look").hidden = app.look_shared;
+  $("version").textContent = app.version;
+  showPulse();
+  onOptions(app);
+}
+
+// Stream
+
+function onServer(server) {
+  $("obs-link").textContent = server.port ? `http://127.0.0.1:${server.port}/` : "…";
+  $("obs-status").textContent = t(server.busy ? "obs.busy" : server.clients ? "obs.connected" : "obs.waiting");
+  $("obs-status").dataset.on = String(!server.busy && server.clients > 0);
+  $("obs-port-row").hidden = !server.busy;
+}
+const copyLabel = (key) => ($("obs-copy").textContent = t(key));
+copyLabel("obs.copy_button");
+$("obs-copy").addEventListener("click", async () => {
+  await invoke("copy_obs_link");
+  copyLabel("obs.copied");
+  setTimeout(copyLabel, 1500, "obs.copy_button");
+});
+$("obs-port").addEventListener("click", () => invoke("change_port"));
+$("look-shared").addEventListener("change", async (e) => {
+  await invoke("share_look", { on: e.target.checked });
+  previewHeart();
+});
 
 // Later than this file, because the statistics are in the next one.
 addEventListener("DOMContentLoaded", async () => {
-  openTab(sessionStorage.getItem("tab") ?? "sensor");
+  const saved = sessionStorage.getItem("tab");
+  openTab(tabs.some((tab) => pageOf(tab) === saved) ? saved : "pulse");
   await event.listen("heart", ({ payload }) => onHeart(payload));
   await event.listen("app", ({ payload }) => onApp(payload));
   await event.listen("search", ({ payload }) => onSearch(payload));

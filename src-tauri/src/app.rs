@@ -16,13 +16,16 @@ use heartdeck_core::{
     logfile,
     server::{Server, ServerStatus},
     session::{self, Recorder, SessionDetails, SessionInfo},
-    settings::{Hotkeys, Language, Overlay, Settings, Source, Store, DEFAULT_SIZE},
+    settings::{
+        Appearance, Corner, Device, DeviceKind, Hotkeys, Language, Settings, Source, Store,
+        DEFAULT_SIZE, MAX_WIDTH, MIN_SIZE,
+    },
     state::HrState,
     themes::{Look, ThemeInfo, Themes, View, Views},
     zones::MaxHr,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, State, Theme};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
@@ -55,8 +58,13 @@ pub struct App {
 pub struct Snapshot {
     version: &'static str,
     source: Option<Source>,
+    devices: Vec<Device>,
     overlay_visible: bool,
     overlay_editing: bool,
+    overlay_corner: Option<Corner>,
+    overlay_width: f64,
+    /// OBS looks like the overlay.
+    look_shared: bool,
     hotkeys: Hotkeys,
     /// Why a combination does not work; empty when it does.
     hotkey_errors: Hotkeys,
@@ -64,6 +72,7 @@ pub struct Snapshot {
     exclusive_game: bool,
     language: Language,
     language_chosen: Option<Language>,
+    appearance: Option<Appearance>,
     autostart: bool,
     close_to_tray: bool,
     onboarded: bool,
@@ -213,13 +222,22 @@ impl App {
         Snapshot {
             version: env!("CARGO_PKG_VERSION"),
             source: settings.source,
+            devices: settings.devices,
             overlay_visible: settings.overlay.visible,
             overlay_editing: self.editing(),
+            // A window that was never moved stands in the first corner.
+            overlay_corner: match settings.overlay.position {
+                None => settings.overlay.corner.or(Some(Corner::TopLeft)),
+                Some(_) => settings.overlay.corner,
+            },
+            overlay_width: settings.overlay.size.0,
+            look_shared: settings.looks.shared(),
             hotkeys: settings.hotkeys,
             hotkey_errors: self.hotkey_errors.lock().unwrap().clone(),
             exclusive_game: self.exclusive_game.load(Ordering::Relaxed),
             language: self.language(),
             language_chosen: settings.language,
+            appearance: settings.appearance,
             autostart: self.autostart.load(Ordering::Relaxed),
             close_to_tray: settings.close_to_tray,
             onboarded: settings.onboarded,
@@ -262,10 +280,29 @@ impl App {
         }
         if let Some((position, size)) = overlay::geometry(handle) {
             self.update(handle, |s| {
+                // Sizes come back from physical pixels, so they may be off by a fraction.
+                let same_size = (s.overlay.size.0 - size.0).abs() < 1.5
+                    && (s.overlay.size.1 - size.1).abs() < 1.5;
+                if s.overlay.position != Some(position) || !same_size {
+                    s.overlay.corner = None;
+                }
                 s.overlay.position = Some(position);
                 s.overlay.size = size;
             });
         }
+    }
+
+    /// Puts the overlay where `change` says: into a corner or at another size.
+    fn arrange(
+        &self,
+        handle: &AppHandle,
+        change: impl FnOnce(&AppHandle, &mut heartdeck_core::settings::Overlay),
+    ) {
+        self.save_geometry(handle);
+        let mut next = self.settings().overlay;
+        change(handle, &mut next);
+        overlay::place(handle, &next);
+        self.update(handle, |s| s.overlay = next);
     }
 }
 
@@ -311,6 +348,26 @@ pub fn set_source(handle: AppHandle, app: State<'_, App>, source: Option<Source>
 }
 
 #[tauri::command]
+pub fn describe_device(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: String,
+    alias: String,
+    kind: Option<DeviceKind>,
+) {
+    app.update(&handle, |s| s.describe_device(&id, &alias, kind));
+}
+
+#[tauri::command]
+pub fn forget_device(handle: AppHandle, app: State<'_, App>, id: String) {
+    app.update(&handle, |s| s.forget_device(&id));
+    let source = app.settings().source;
+    if source.is_none() {
+        app.engine().set_source(None);
+    }
+}
+
+#[tauri::command]
 pub fn search_sensors(app: State<'_, App>, on: bool) {
     app.engine().set_searching(on);
 }
@@ -329,7 +386,11 @@ pub fn open_bluetooth_settings(permission: bool) {
 pub fn set_look(handle: AppHandle, app: State<'_, App>, place: Place, look: Look) {
     let look = look.checked();
     app.update(&handle, |s| match place {
-        Place::Overlay => s.looks.overlay = look,
+        Place::Overlay => {
+            // Otherwise two looks that happen to be equal would part here.
+            s.looks.shared = Some(s.looks.shared());
+            s.looks.overlay = look;
+        }
         Place::Obs => s.looks.obs = look,
     });
     app.refresh_views();
@@ -398,18 +459,36 @@ pub fn resize_overlay(handle: AppHandle, app: State<'_, App>, width: f64, height
     }
 }
 
+/// Sends the overlay to a corner of the screen it is on. Also brings it back when it is lost.
 #[tauri::command]
-pub fn reset_overlay(handle: AppHandle, app: State<'_, App>) {
-    overlay::place(
-        &handle,
-        &Overlay {
-            position: None,
-            size: DEFAULT_SIZE,
-            visible: true,
-        },
-    );
-    overlay::set_visible(&handle, true);
-    app.update(&handle, |s| s.overlay = Overlay::default());
+pub fn send_overlay(handle: AppHandle, app: State<'_, App>, corner: Corner) {
+    app.arrange(&handle, |handle, next| {
+        next.corner = Some(corner);
+        next.position = overlay::corner_position(handle, corner, next.size);
+    });
+    app.show_overlay(&handle, true);
+}
+
+/// Changes the size and keeps the side of the screen the overlay stands at.
+#[tauri::command]
+pub fn scale_overlay(handle: AppHandle, app: State<'_, App>, width: f64) {
+    let width = if width.is_finite() {
+        width.clamp(MIN_SIZE.0, MAX_WIDTH)
+    } else {
+        DEFAULT_SIZE.0
+    };
+    app.arrange(&handle, |handle, next| {
+        let size = (width, width * DEFAULT_SIZE.1 / DEFAULT_SIZE.0);
+        next.position = overlay::scaled_position(handle, next, size);
+        next.size = size;
+    });
+}
+
+/// Makes OBS look like the overlay, or lets it have its own look.
+#[tauri::command]
+pub fn share_look(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.update(&handle, |s| s.looks.share(on));
+    app.refresh_views();
 }
 
 #[tauri::command]
@@ -489,6 +568,20 @@ pub fn set_hotkeys(handle: AppHandle, app: State<'_, App>, hotkeys: Hotkeys) {
 #[tauri::command]
 pub fn set_language(handle: AppHandle, app: State<'_, App>, language: Option<Language>) {
     app.update(&handle, |s| s.language = language);
+}
+
+/// The frame of the window is drawn by the system, so the system has to know too.
+pub fn apply_appearance(handle: &AppHandle, appearance: Option<Appearance>) {
+    handle.set_theme(appearance.map(|a| match a {
+        Appearance::Light => Theme::Light,
+        Appearance::Dark => Theme::Dark,
+    }));
+}
+
+#[tauri::command]
+pub fn set_appearance(handle: AppHandle, app: State<'_, App>, appearance: Option<Appearance>) {
+    apply_appearance(&handle, appearance);
+    app.update(&handle, |s| s.appearance = appearance);
 }
 
 #[tauri::command]

@@ -79,6 +79,8 @@ fn main() {
             app::snapshot,
             app::set_source,
             app::search_sensors,
+            app::describe_device,
+            app::forget_device,
             app::open_bluetooth_settings,
             app::set_look,
             app::list_themes,
@@ -91,7 +93,9 @@ fn main() {
             #[cfg(target_os = "macos")]
             app::grab_overlay,
             app::resize_overlay,
-            app::reset_overlay,
+            app::send_overlay,
+            app::scale_overlay,
+            app::share_look,
             app::set_max_hr,
             app::set_recording,
             app::list_sessions,
@@ -102,6 +106,7 @@ fn main() {
             app::pause_hotkeys,
             app::set_hotkeys,
             app::set_language,
+            app::set_appearance,
             app::set_close_to_tray,
             app::set_onboarded,
             app::set_autostart,
@@ -132,6 +137,7 @@ fn main() {
             let views = state.subscribe_views();
             tauri_app.manage(state);
 
+            app::apply_appearance(handle, settings.appearance);
             overlay::create(handle, &settings.overlay)?;
 
             tray::create(handle)?;

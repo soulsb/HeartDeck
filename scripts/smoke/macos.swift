@@ -85,7 +85,7 @@ try? FileManager.default.removeItem(atPath: config)
 try! FileManager.default.createDirectory(atPath: config, withIntermediateDirectories: true)
 let scale = Int(screen.backingScaleFactor)
 try! """
-{"source":{"kind":"simulator","scenario":"rest"},
+{"onboarded":true,"appearance":"dark","source":{"kind":"simulator","scenario":"rest"},
  "overlay":{"visible":true,"position":[\(200 * scale),\(200 * scale)],"size":[300,120]}}
 """.write(toFile: config + "/settings.json", atomically: true, encoding: .utf8)
 run("/usr/bin/open", ["-n", appPath, "--env", "HEARTDECK_CONFIG_DIR=\(config)"])
@@ -145,6 +145,16 @@ check(position == [240, 300], "the hotkey starts the edit mode, the overlay is d
 check(size == [360, 150], "the overlay is resized by its corner")
 overlay = CGRect(x: position[0], y: position[1], width: size[0], height: size[1])
 
+hotkey()
+mouse(.leftMouseDown, overlay.maxX - 16, overlay.minY + 16)
+mouse(.leftMouseUp, overlay.maxX - 16, overlay.minY + 16)
+wait(1)
+clicks = 0
+mouse(.leftMouseDown, overlay.midX, overlay.midY)
+mouse(.leftMouseUp, overlay.midX, overlay.midY)
+wait(1)
+check(clicks > 0, "the green button ends the edit mode")
+
 check(run("/bin/sh", ["-c", "curl -sf http://127.0.0.1:47800/api/heart | tee /dev/stderr | grep -q '\"bpm\":[1-9]'"]) == 0, "the local link gives the heart rate")
 
 func settingsWindowIsOpen() -> Bool {
@@ -168,6 +178,11 @@ check(run("/bin/sh", ["-c", "curl -sf http://127.0.0.1:47800/api/heart"]) == 0, 
 run("/usr/bin/open", [appPath])
 wait(2)
 check(settingsWindowIsOpen(), "the settings window opens again")
+run("/usr/sbin/screencapture", ["-x", "-t", "jpg", "/tmp/smoke-settings.jpg"])
+run("/usr/bin/sips", ["-Z", "1400", "/tmp/smoke-settings.jpg"])
+if let data = try? Data(contentsOf: URL(fileURLWithPath: "/tmp/smoke-settings.jpg")) {
+    print("settings JPG: \(data.base64EncodedString())")
+}
 app.activate(ignoringOtherApps: true)
 window.makeKeyAndOrderFront(nil)
 wait(1)
