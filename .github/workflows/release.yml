@@ -1,30 +1,40 @@
-# A tag such as v0.2.0 builds everything and leaves a draft release for a person to publish.
+# Started by hand: Actions → release → Run workflow. Builds everything and leaves a draft release.
+# The tag appears when a person publishes the draft.
 name: release
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   version:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
-      - name: The tag must match the version in Cargo.toml
+      - id: version
+        name: The version in Cargo.toml must be a new one
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
-          test "$GITHUB_REF_NAME" = "v$version" || { echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml says $version"; exit 1; }
+          tag="v$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>/dev/null; then
+            echo "::error::$tag is already released, set a new version in Cargo.toml"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
   build:
     needs: version
     uses: ./.github/workflows/build.yml
   draft:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: files
@@ -32,7 +42,8 @@ jobs:
       - run: |
           cd files
           sha256sum * | tee SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "HeartDeck $GITHUB_REF_NAME" *
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "HeartDeck $TAG" --notes-file ../docs/release-notes.md *
         env:
+          TAG: ${{ needs.version.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

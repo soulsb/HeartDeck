@@ -56,7 +56,6 @@ An ordinary computer with a graphics card will show other numbers.
 
 ## Making a release
 
-1. Set the new version in `Cargo.toml` and update `Cargo.lock` with `cargo check`.
-2. Merge that, then push a tag: `git tag v0.2.0 && git push origin v0.2.0`.
-3. GitHub Actions tests and builds everything and makes a **draft** release with the installers. Nobody sees it yet.
-4. Try the installers, edit the description and press **Publish**. After that installed copies tell their users about the new version.
+1. Set the new version in `Cargo.toml`, update `Cargo.lock` with `cargo check`, describe what is new in `docs/release-notes.md`, and merge that.
+2. In GitHub open **Actions → release** and press **Run workflow**. It tests and builds everything and makes a **draft** release with the installers. Nobody sees it yet.
+3. Try the installers and press **Publish**. That also creates the tag, and installed copies tell their users about the new version.
