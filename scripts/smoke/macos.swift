@@ -222,11 +222,33 @@ print("in front: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "no
 for info in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]] {
     print("window: \(info[kCGWindowOwnerName as String] ?? "?") \(info[kCGWindowLayer as String] ?? "?") \(info[kCGWindowBounds as String] ?? "?")")
 }
-for down in [true, false] {
-    CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)?.post(tap: .cghidEventTap)
+func bigIsOpen() -> Bool {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+    return list.contains {
+        $0[kCGWindowOwnerName as String] as? String == "HeartDeck"
+            && ($0[kCGWindowBounds as String] as! [String: Double])["Width"]! >= screen.frame.width
+    }
 }
-wait(4)
-check(run("/usr/bin/pgrep", ["-x", "caffeinate"]) != 0, "Esc closes the big screen and lets the display sleep")
+func escape() {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)
+        print("flags before: \(event?.flags.rawValue ?? 0)")
+        // Without this the event keeps the Command key of the shortcut pressed above.
+        event?.flags = []
+        event?.post(tap: .cghidEventTap)
+    }
+    wait(3)
+}
+check(bigIsOpen(), "the big screen is open")
+escape()
+check(!bigIsOpen(), "Esc closes the big screen")
+if bigIsOpen() {
+    mouse(.leftMouseDown, 300, 300)
+    mouse(.leftMouseUp, 300, 300)
+    escape()
+    print("after a click Esc \(bigIsOpen() ? "does not help either" : "works")")
+}
+check(run("/usr/bin/pgrep", ["-x", "caffeinate"]) != 0, "after that the display may sleep")
 check(run("/usr/bin/pgrep", ["-x", "heartdeck"]) == 0, "the app goes on without the big screen")
 
 // There is no Bluetooth here, but this is where macOS stops programs that did not declare its use.
