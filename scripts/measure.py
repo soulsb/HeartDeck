@@ -20,8 +20,10 @@ def webkit():
     if platform.system() != "Darwin":
         return []
     responsible = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
-    found = psutil.process_iter(["name"])
-    return [p for p in found if "com.apple.WebKit" in (p.info["name"] or "") and responsible(p.pid) == app.pid]
+    # Not always the app itself: a program started from a terminal answers with the terminal.
+    ours = responsible(app.pid)
+    found = [p for p in psutil.process_iter(["name"]) if "com.apple.WebKit" in (p.info["name"] or "")]
+    return [p for p in found if responsible(p.pid) in (ours, app.pid)]
 
 
 config = tempfile.mkdtemp()
@@ -59,6 +61,14 @@ def memory():
 
 
 print(f"{platform.platform()}, {psutil.cpu_count()} logical cores, {minutes:g} min, {variant}", flush=True)
+if platform.system() == "Darwin":
+    names = [p.name() for p in webkit()]
+    print("web view processes:", names, flush=True)
+    # The settings window and the overlay. Without them the result would be nonsense.
+    if sum("WebContent" in name for name in names) != 2:
+        everything = [(p.pid, p.name()) for p in psutil.process_iter() if "WebKit" in p.name()]
+        app.terminate()
+        sys.exit(f"expected two pages; the app is {app.pid}, all WebKit processes: {everything}")
 started, used, samples = time.time(), processor(), []
 while time.time() - started < minutes * 60:
     parts = memory()
