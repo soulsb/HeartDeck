@@ -57,7 +57,6 @@ class Stage {
     this.beatTimer = null;
     this.traces = [];
     this.traceTimer = null;
-    this.numbers = {};
     /** Animations of the theme's `data-beat` elements, played again on every beat. */
     this.animations = new Map();
     new ResizeObserver(() => this.fit()).observe(host);
@@ -95,7 +94,13 @@ class Stage {
     `);
     const own = new CSSStyleSheet();
     own.replaceSync(theme.css);
-    this.root.adoptedStyleSheets = [base, own];
+    // The numbers of the heart rate as variables. Set on the element itself, WebKit on macOS
+    // would keep some memory for every change.
+    const numbers = new CSSStyleSheet();
+    numbers.replaceSync(":host {}");
+    this.root.adoptedStyleSheets = [base, own, numbers];
+    this.variables = numbers.cssRules[0].style;
+    this.numbers = {};
     const stage = document.createElement("div");
     stage.className = "stage";
     copySafely(new DOMParser().parseFromString(theme.html, "text/html").body, stage);
@@ -135,8 +140,7 @@ class Stage {
       "--beat": live ? `${60 / bpm}s` : "0s",
     };
     for (const [name, value] of Object.entries(numbers)) {
-      // WebKit on macOS keeps some memory for every change of a variable, so only those in use.
-      if (this.loaded.includes(name) && this.numbers[name] !== value) host.style.setProperty(name, (this.numbers[name] = value));
+      if (this.numbers[name] !== value) this.variables.setProperty(name, (this.numbers[name] = value));
     }
     if (this.still) return;
     if (bpm !== null && this.beatTimer === null) this.beat();

@@ -1,11 +1,12 @@
 """Measures memory and processor use of the installed app the way it runs during a game:
 the overlay is shown, the settings window is closed. The simulator stands in for the sensor.
 
-    python measure.py <program> [minutes] [overlay|hidden|idle|open]
+    python measure.py <program> [minutes] [overlay|hidden|idle|open|neon]
 
 "hidden" is the same without the overlay, "idle" has no source, "open" has the settings window
-open: if memory grows, the difference between them tells where. Needs psutil. The web views are separate processes, so they are
-counted too. On macOS they are not children of the app, but the system knows who is responsible.
+open, "neon" has the theme with the most work: if memory grows, the difference between them
+tells where. Needs psutil. The web views are separate processes, so they are counted too.
+On macOS they are not children of the app, but the system knows who is responsible.
 """
 
 import ctypes, json, os, platform, re, subprocess, sys, tempfile, time
@@ -29,7 +30,8 @@ def webkit():
 config = tempfile.mkdtemp()
 with open(os.path.join(config, "settings.json"), "w") as file:
     source = None if variant == "idle" else {"kind": "simulator", "scenario": "rest"}
-    json.dump({"source": source, "onboarded": True, "overlay": {"visible": variant != "hidden"}}, file)
+    looks = {"overlay": {"theme": "neon" if variant == "neon" else "heart"}}
+    json.dump({"source": source, "onboarded": True, "overlay": {"visible": variant != "hidden"}, "looks": looks}, file)
 # On macOS only the administrator sees the memory of others, but the app itself runs as usual.
 owner = os.environ.get("SUDO_USER")
 if owner:
