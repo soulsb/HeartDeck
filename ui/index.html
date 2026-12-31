@@ -144,6 +144,17 @@
             </div>
           </div>
 
+          <h3 class="extra" data-t="fx.title"></h3>
+          <div class="group extra">
+            <label class="item"><span class="label"><span data-t="fx.high"></span><small data-t="fx.high_note"></small></span><input type="number" id="fx-limit" min="40" max="240" /></label>
+            <label class="item"><span class="label"><span data-t="fx.alert"></span><small data-t="fx.alert_note"></small></span><input type="checkbox" class="switch" id="fx-alert" /></label>
+            <label class="item"><span class="label"><span data-t="fx.sound"></span></span><input type="checkbox" class="switch" id="fx-sound" /></label>
+            <label class="item fx-sound"><span class="label" data-t="fx.volume"></span><input type="range" id="fx-volume" min="0.05" max="1" step="0.05" /></label>
+            <label class="item fx-sound"><span class="label" data-t="fx.only_high"></span><input type="checkbox" class="switch" id="fx-only-high" /></label>
+            <label class="item"><span class="label"><span data-t="fx.rest"></span><small data-t="fx.rest_note"></small></span><input type="checkbox" class="switch" id="fx-rest" /></label>
+            <label class="item" id="fx-rest-row"><span class="label" data-t="fx.rest_every"></span><select id="fx-rest-every"></select></label>
+          </div>
+
           <details class="group extra" id="invisible">
             <summary data-t="help.title"></summary>
             <ol>
@@ -171,8 +182,29 @@
               <span class="label" data-t="obs.same"></span>
               <input type="checkbox" class="switch" id="look-shared" />
             </label>
+            <label class="item"><span class="label"><span data-t="fx.sound_obs"></span><small data-t="fx.sound_obs_note"></small></span><input type="checkbox" class="switch" id="fx-sound-obs" /></label>
           </div>
           <div class="look extra" data-place="obs" id="obs-look" hidden></div>
+
+          <h3 class="extra" data-t="game.title"></h3>
+          <div class="group extra">
+            <label class="item"><span class="label" data-t="game.limit"></span><input type="number" id="game-limit" min="40" max="240" /></label>
+            <label class="item"><span class="label" data-t="game.minutes"></span><input type="number" id="game-minutes" min="1" max="600" /></label>
+            <label class="item"><span class="label" data-t="game.penalty"></span><input type="text" id="game-penalty" maxlength="60" /></label>
+            <div class="item">
+              <span class="label"><span id="game-status" role="status"></span><small id="game-score"></small></span>
+              <button id="game-forget" class="link" data-t="game.forget"></button>
+              <button id="game-start" class="primary"></button>
+            </div>
+          </div>
+
+          <div id="twitch" class="extra" hidden>
+            <h3>Twitch</h3>
+            <div class="group">
+              <label class="item"><span class="label"><span data-t="twitch.on"></span><small id="twitch-status" role="status"></small></span><input type="checkbox" class="switch" id="twitch-on" /></label>
+              <div class="item" id="twitch-code-row"><span class="label"><span data-t="twitch.code"></span><small data-t="twitch.code_note"></small></span><kbd id="twitch-code"></kbd><button id="twitch-open" class="primary" data-t="twitch.open"></button></div>
+            </div>
+          </div>
         </section>
 
         <section id="stats" role="tabpanel" aria-labelledby="tab-stats">
@@ -183,23 +215,43 @@
           </div>
           <div id="session" hidden>
             <h2 id="session-title"></h2>
+            <p id="session-games"></p>
             <dl class="tiles">
               <div><dt data-t="stats.average"></dt><dd id="stat-average"></dd></div>
               <div><dt data-t="stats.max"></dt><dd id="stat-max"></dd></div>
               <div><dt data-t="stats.min"></dt><dd id="stat-min"></dd></div>
               <div><dt data-t="stats.time"></dt><dd id="stat-time"></dd></div>
             </dl>
-            <div class="group padded"><div id="chart" tabindex="0"></div></div>
+            <div class="group padded"><div id="chart" tabindex="0"></div><p id="legend"></p></div>
             <h3 data-t="stats.zones"></h3>
             <ul id="zones" class="group padded"></ul>
             <div class="actions">
+              <button id="picture-open" data-t="picture.open"></button>
               <button id="session-export" data-t="stats.export"></button>
               <button id="session-delete"></button>
             </div>
             <p id="stats-note" class="note" role="status"></p>
+            <div id="picture" class="group padded" hidden>
+              <div class="segments" role="radiogroup">
+                <label><input type="radio" name="picture" value="wide" checked /><span data-t="picture.wide"></span></label>
+                <label><input type="radio" name="picture" value="tall" /><span data-t="picture.tall"></span></label>
+              </div>
+              <canvas id="picture-canvas" role="img"></canvas>
+              <div class="actions">
+                <button id="picture-close" data-t="picture.close"></button>
+                <button id="picture-save" class="primary" data-t="picture.save"></button>
+              </div>
+            </div>
           </div>
           <div id="history" hidden>
             <h3 data-t="stats.history"></h3>
+            <div id="by-game" role="group"></div>
+            <dl class="tiles" id="game-tiles" hidden>
+              <div><dt data-t="stats.average"></dt><dd id="game-average"></dd></div>
+              <div><dt data-t="stats.max"></dt><dd id="game-max"></dd></div>
+              <div><dt data-t="stats.min"></dt><dd id="game-min"></dd></div>
+              <div><dt data-t="stats.time"></dt><dd id="game-time"></dd></div>
+            </dl>
             <ul id="sessions" class="group"></ul>
             <div class="actions"><button id="sessions-delete" class="link"></button></div>
           </div>
@@ -243,6 +295,25 @@
             </div>
             <label class="item" id="age-row"><span class="label" data-t="options.age_field"></span><input type="number" id="age" min="5" max="110" /></label>
             <label class="item" id="own-row"><span class="label" data-t="options.own_field"></span><input type="number" id="own-max" min="100" max="240" /></label>
+          </div>
+
+          <h3 data-t="games.title"></h3>
+          <div class="group">
+            <ul id="games"></ul>
+            <button class="item add" id="games-add"><span class="label" data-t="games.add"></span></button>
+            <ul id="programs" hidden></ul>
+          </div>
+          <h3 data-t="events.title"></h3>
+          <div class="group">
+            <label class="item" id="events-cs2-row"><span class="label">Counter-Strike 2<small id="events-cs2-note" role="status" data-t="events.file"></small></span><input type="checkbox" class="switch" id="events-cs2" /></label>
+            <label class="item"><span class="label">Dota 2<small id="events-dota-note" role="status" data-t="events.file"></small></span><input type="checkbox" class="switch" id="events-dota" /></label>
+            <label class="item"><span class="label">League of Legends</span><input type="checkbox" class="switch" id="events-lol" /></label>
+          </div>
+          <p id="events-steam" class="note" data-t="events.dota" hidden></p>
+          <h3 data-t="links.title"></h3>
+          <div class="group">
+            <label class="item"><span class="label"><span data-t="links.vrchat"></span><small data-t="links.vrchat_note"></small></span><input type="checkbox" class="switch" id="link-vrchat" /></label>
+            <label class="item" id="link-discord-row"><span class="label"><span data-t="links.discord"></span><small data-t="links.discord_note"></small></span><input type="checkbox" class="switch" id="link-discord" /></label>
           </div>
 
           <h3 data-t="options.help"></h3>
@@ -309,6 +380,8 @@
     <script src="look.js"></script>
     <script src="main.js"></script>
     <script src="options.js"></script>
+    <script src="picture.js"></script>
     <script src="stats.js"></script>
+    <script src="extras.js"></script>
   </body>
 </html>

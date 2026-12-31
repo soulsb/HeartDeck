@@ -12,16 +12,22 @@ use std::{
 
 use heartdeck_core::{
     ble::{radio::SystemRadio, Search},
+    discord,
+    effects::{Director, Effects, Moment, Show},
     engine::Engine,
+    games::{self, Program},
+    gsi::{self, ValveGame},
     logfile,
-    server::{Server, ServerStatus},
-    session::{self, Recorder, SessionDetails, SessionInfo},
+    server::{Outputs, Server, ServerStatus},
+    session::{self, Mark, Recorder, SessionDetails, SessionInfo},
     settings::{
         Appearance, Corner, Device, DeviceKind, Hotkeys, Language, Settings, Source, Store,
         DEFAULT_SIZE, MAX_WIDTH, MIN_SIZE,
     },
     state::HrState,
     themes::{Look, ThemeInfo, Themes, View, Views},
+    twitch::{self, Twitch, TwitchStatus},
+    vrchat,
     zones::MaxHr,
 };
 use serde::{Deserialize, Serialize};
@@ -29,13 +35,18 @@ use tauri::{AppHandle, Emitter, State, Theme};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
-use tokio::sync::watch;
+use tokio::{
+    sync::{mpsc, watch},
+    task::AbortHandle,
+};
 
 use crate::{hotkeys, overlay, tray};
 
 pub const NO_HOTKEYS: Hotkeys = Hotkeys {
     edit: String::new(),
     toggle: String::new(),
+    challenge: String::new(),
+    tilt: String::new(),
 };
 
 pub struct App {
@@ -50,7 +61,43 @@ pub struct App {
     autostart: AtomicBool,
     hotkey_errors: Mutex<Hotkeys>,
     exclusive_game: AtomicBool,
+    director: Mutex<Director>,
+    /// The game that is running now.
+    game: Mutex<Option<String>>,
+    game_messages: mpsc::Sender<serde_json::Value>,
+    links: Mutex<Running>,
+    twitch: watch::Sender<TwitchStatus>,
     config_dir: PathBuf,
+}
+
+/// Work for other programs that goes on while the user wants it.
+#[derive(Default)]
+struct Running {
+    vrchat: Option<Task>,
+    discord: Option<Task>,
+    twitch: Option<Task>,
+    markers: Option<mpsc::Sender<u16>>,
+}
+
+/// Ends when dropped.
+struct Task(AbortHandle);
+
+impl Task {
+    fn spawn(work: impl std::future::Future<Output = ()> + Send + 'static) -> Self {
+        let runtime = tauri::async_runtime::handle();
+        Self(runtime.inner().spawn(work).abort_handle())
+    }
+}
+
+impl Drop for Task {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+pub fn now_ms() -> u64 {
+    let since = std::time::UNIX_EPOCH.elapsed();
+    since.map_or(0, |d| d.as_millis() as u64)
 }
 
 /// Everything the interface shows except the heart rate itself.
@@ -85,10 +132,34 @@ pub struct Snapshot {
     /// The maximum that follows from `max_hr`.
     max_bpm: u16,
     record: bool,
+    effects: Effects,
+    show: Show,
+    /// The game that is running now.
+    game: Option<String>,
+    games: Vec<games::Game>,
+    events: Events,
+    links: Links,
+}
+
+#[derive(Serialize, Clone)]
+struct Events {
+    cs2: bool,
+    dota: bool,
+    lol: bool,
+}
+
+#[derive(Serialize, Clone)]
+struct Links {
+    vrchat: bool,
+    discord: bool,
+    /// Whether this build knows how to introduce itself to the service.
+    discord_possible: bool,
+    twitch_possible: bool,
+    twitch: TwitchStatus,
 }
 
 impl App {
-    pub fn new(config_dir: &Path) -> Self {
+    pub fn new(config_dir: &Path, game_messages: mpsc::Sender<serde_json::Value>) -> Self {
         let store = Store::open(config_dir);
         let themes = Themes::new(config_dir.join("themes"));
         let views = themes.views(&store.get().looks);
@@ -110,6 +181,11 @@ impl App {
             autostart: AtomicBool::new(false),
             hotkey_errors: Mutex::new(NO_HOTKEYS),
             exclusive_game: AtomicBool::new(false),
+            director: Mutex::new(Director::default()),
+            game: Mutex::new(None),
+            game_messages,
+            links: Mutex::new(Running::default()),
+            twitch: watch::Sender::new(TwitchStatus::Off),
             config_dir: config_dir.into(),
         }
     }
@@ -129,6 +205,116 @@ impl App {
     pub fn record(&self, state: &HrState) {
         if let Err(error) = self.recorder().feed(state) {
             log::warn!("the session is not recorded: {error}");
+        }
+    }
+
+    pub fn director(&self) -> MutexGuard<'_, Director> {
+        self.director.lock().unwrap()
+    }
+
+    /// Moves alerts and the challenge forward. Called with every state and every second.
+    pub fn step(&self) {
+        let state = self.engine().subscribe().borrow().clone();
+        let effects = self.settings().effects;
+        let moments = self.director().step(now_ms(), &state, &effects);
+        for moment in moments {
+            if let Moment::High(bpm) = moment {
+                if let Some(markers) = &self.links.lock().unwrap().markers {
+                    let _ = markers.try_send(bpm);
+                }
+            }
+        }
+    }
+
+    pub fn toggle_challenge(&self) {
+        let rules = self.settings().effects.challenge;
+        let mut director = self.director();
+        if director.running() {
+            director.stop();
+        } else {
+            director.start(rules);
+        }
+    }
+
+    pub fn mark(&self, marks: &[Mark]) {
+        let mut recorder = self.recorder();
+        for mark in marks {
+            if let Err(error) = recorder.mark(*mark, now_ms()) {
+                log::warn!("a mark is not saved: {error}");
+            }
+        }
+    }
+
+    pub fn game(&self) -> Option<String> {
+        self.game.lock().unwrap().clone()
+    }
+
+    pub fn set_game(&self, handle: &AppHandle, game: Option<String>) {
+        if !replace(&mut *self.game.lock().unwrap(), &game) {
+            return;
+        }
+        if let Err(error) = self.recorder().set_game(game, now_ms()) {
+            log::warn!("the game is not saved: {error}");
+        }
+        self.announce(handle);
+    }
+
+    pub fn subscribe_twitch(&self) -> watch::Receiver<TwitchStatus> {
+        self.twitch.subscribe()
+    }
+
+    /// Starts and stops the work for other programs so that it matches the settings.
+    pub fn apply_links(&self) {
+        let wanted = self.settings().links;
+        let heart = || self.engine().subscribe();
+        let mut running = self.links.lock().unwrap();
+        if wanted.vrchat != running.vrchat.is_some() {
+            running.vrchat = wanted.vrchat.then(|| Task::spawn(vrchat::run(heart())));
+        }
+        if wanted.discord != running.discord.is_some() {
+            let unit = match self.language() {
+                Language::Ru => "уд/мин",
+                Language::En => "bpm",
+            };
+            running.discord = discord::application()
+                .filter(|_| wanted.discord)
+                .map(|id| Task::spawn(discord::run(id, unit, heart())));
+        }
+        if wanted.twitch != running.twitch.is_some() {
+            (running.twitch, running.markers) = (None, None);
+            if let Some(id) = twitch::application().filter(|_| wanted.twitch) {
+                let (sender, markers) = mpsc::channel(1);
+                let twitch = Twitch::new(id, self.twitch_file(), self.twitch.clone());
+                let work = twitch.run(heart(), markers, self.language());
+                running.twitch = Some(Task::spawn(work));
+                running.markers = Some(sender);
+            }
+        }
+    }
+
+    fn twitch_file(&self) -> PathBuf {
+        self.config_dir.join("twitch.json")
+    }
+
+    /// Twitch does not accept the sign-in any more, so there is nothing to go on with.
+    pub fn after_twitch(&self, handle: &AppHandle, status: &TwitchStatus) {
+        if *status == TwitchStatus::Refused {
+            self.update(handle, |s| s.links.twitch = false);
+            self.apply_links();
+        } else {
+            self.announce(handle);
+        }
+    }
+
+    /// The files of the games hold the port, so they are written again when it changes.
+    fn connect_games(&self, port: u16) {
+        let mut events = self.settings().events;
+        for game in ValveGame::ALL {
+            if *events.valve(game) {
+                if let Err(error) = game.connect(true, port, &events.key) {
+                    log::warn!("{game:?} is not connected: {error}");
+                }
+            }
         }
     }
 
@@ -174,15 +360,15 @@ impl App {
 
     /// Serves the OBS page on the given port, or on a free one other than `avoid`.
     pub fn start_server(&self, port: Option<u16>, avoid: Option<u16>) {
-        let heart = self.engine().subscribe();
+        let outputs = Outputs {
+            heart: self.engine().subscribe(),
+            view: self.obs_view.subscribe(),
+            show: self.director().subscribe(),
+            games: self.game_messages.clone(),
+        };
         let runtime = tauri::async_runtime::handle();
-        self.server.lock().unwrap().start(
-            runtime.inner(),
-            port,
-            avoid,
-            heart,
-            self.obs_view.subscribe(),
-        );
+        let mut server = self.server.lock().unwrap();
+        server.start(runtime.inner(), port, avoid, outputs);
     }
 
     pub fn subscribe_views(&self) -> watch::Receiver<Views> {
@@ -198,6 +384,9 @@ impl App {
 
     /// The link is saved in OBS, so the port must stay the same from now on.
     pub fn keep_port(&self, handle: &AppHandle, status: &ServerStatus) {
+        if let (false, Some(port)) = (status.busy, status.port) {
+            self.connect_games(port);
+        }
         if !status.busy && status.port.is_some() && status.port != self.settings().port {
             self.update(handle, |s| s.port = status.port);
         }
@@ -249,6 +438,22 @@ impl App {
             max_hr: settings.max_hr,
             max_bpm: settings.max_hr.bpm(),
             record: settings.record,
+            effects: settings.effects,
+            show: self.director().subscribe().borrow().clone(),
+            game: self.game(),
+            games: settings.games,
+            events: Events {
+                cs2: settings.events.cs2,
+                dota: settings.events.dota,
+                lol: settings.events.lol,
+            },
+            links: Links {
+                vrchat: settings.links.vrchat,
+                discord: settings.links.discord,
+                discord_possible: discord::application().is_some(),
+                twitch_possible: twitch::application().is_some(),
+                twitch: self.twitch.borrow().clone(),
+            },
         }
     }
 
@@ -503,6 +708,77 @@ pub fn set_recording(handle: AppHandle, app: State<'_, App>, on: bool) {
     app.update(&handle, |s| s.record = on);
 }
 
+#[tauri::command]
+pub fn set_effects(handle: AppHandle, app: State<'_, App>, effects: Effects) {
+    app.update(&handle, |s| s.effects = effects.checked());
+    app.step();
+}
+
+#[tauri::command]
+pub fn start_challenge(app: State<'_, App>) {
+    let rules = app.settings().effects.challenge;
+    app.director().start(rules);
+}
+
+/// Ends the challenge, or takes the result of a finished one off the screen.
+#[tauri::command]
+pub fn stop_challenge(app: State<'_, App>) {
+    app.director().stop();
+}
+
+#[tauri::command]
+pub fn forget_score(app: State<'_, App>) {
+    app.director().forget_score();
+}
+
+#[tauri::command]
+pub fn set_vrchat(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.update(&handle, |s| s.links.vrchat = on);
+    app.apply_links();
+}
+
+#[tauri::command]
+pub fn set_discord(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.update(&handle, |s| s.links.discord = on);
+    app.apply_links();
+}
+
+/// Switching Twitch off also forgets the sign-in.
+#[tauri::command]
+pub fn set_twitch(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.update(&handle, |s| s.links.twitch = on);
+    app.apply_links();
+    if !on {
+        twitch::sign_out(&app.twitch_file());
+        app.twitch.send_replace(TwitchStatus::Off);
+    }
+}
+
+/// Opens the page where the user confirms the code.
+#[tauri::command]
+pub fn open_twitch(app: State<'_, App>) {
+    if let TwitchStatus::Code { page, .. } = &*app.twitch.borrow() {
+        if page.starts_with("https://www.twitch.tv/") {
+            open_with_system(page);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn add_game(handle: AppHandle, app: State<'_, App>, program: String, name: String) {
+    app.update(&handle, |s| s.add_game(&program, &name));
+}
+
+#[tauri::command]
+pub fn remove_game(handle: AppHandle, app: State<'_, App>, program: String) {
+    app.update(&handle, |s| s.remove_game(&program));
+}
+
+#[tauri::command]
+pub fn set_lol_events(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.update(&handle, |s| s.events.lol = on);
+}
+
 // The commands below read or write files, so they run outside the window thread.
 
 #[tauri::command(async)]
@@ -517,6 +793,55 @@ pub fn get_session(app: State<'_, App>, id: u64) -> Result<SessionDetails, Strin
     history
         .details(id, app.max_bpm(), 600)
         .map_err(|e| e.to_string())
+}
+
+/// Running programs the user can add as games.
+#[tauri::command(async)]
+pub fn list_programs(app: State<'_, App>) -> Vec<Program> {
+    games::Watcher::default().programs(&app.settings().games)
+}
+
+/// Puts the file into the folder of the game, or removes it. Gives `false` if there is no game.
+#[tauri::command(async)]
+pub fn set_game_events(
+    handle: AppHandle,
+    app: State<'_, App>,
+    game: ValveGame,
+    on: bool,
+) -> Result<bool, String> {
+    if on && !game.installed() {
+        return Ok(false);
+    }
+    let mut key = app.settings().events.key;
+    if key.is_empty() {
+        key = gsi::new_token();
+    }
+    let port = app.subscribe_server().borrow().port.unwrap_or_default();
+    let result = game.connect(on, port, &key);
+    // A game that was removed took the file with it.
+    if on || game.installed() {
+        result.map_err(|e| e.to_string())?;
+    }
+    app.update(&handle, |s| {
+        s.events.key = key;
+        *s.events.valve(game) = on;
+    });
+    Ok(true)
+}
+
+/// Saves the picture that the page has drawn. The body is the PNG file itself.
+#[tauri::command(async)]
+pub fn save_picture(handle: AppHandle, request: tauri::ipc::Request<'_>) -> Result<bool, String> {
+    let tauri::ipc::InvokeBody::Raw(picture) = request.body() else {
+        return Err("no picture".into());
+    };
+    let id = request.headers().get("session");
+    let id = id.and_then(|id| id.to_str().ok()?.parse().ok());
+    let name = format!(
+        "HeartDeck {}.png",
+        session::file_time(id.unwrap_or_default())
+    );
+    save_as(&handle, &name, "png", picture)
 }
 
 #[tauri::command(async)]
@@ -545,7 +870,7 @@ pub fn export_session(
         &handle,
         &format!("HeartDeck {}.csv", session::file_time(id)),
         "csv",
-        &csv,
+        csv.as_bytes(),
     )
 }
 
@@ -646,11 +971,16 @@ pub fn save_log(handle: AppHandle, app: State<'_, App>) -> Result<bool, String> 
         &handle,
         "HeartDeck log.txt",
         "txt",
-        &logfile::collect(&app.config_dir),
+        logfile::collect(&app.config_dir).as_bytes(),
     )
 }
 
-fn save_as(handle: &AppHandle, name: &str, extension: &str, text: &str) -> Result<bool, String> {
+fn save_as(
+    handle: &AppHandle,
+    name: &str,
+    extension: &str,
+    content: &[u8],
+) -> Result<bool, String> {
     let dialog = handle.dialog().file().set_file_name(name);
     let Some(path) = dialog
         .add_filter(extension.to_uppercase(), &[extension])
@@ -659,6 +989,6 @@ fn save_as(handle: &AppHandle, name: &str, extension: &str, text: &str) -> Resul
         return Ok(false);
     };
     let path = path.into_path().map_err(|e| e.to_string())?;
-    std::fs::write(path, text).map_err(|e| e.to_string())?;
+    std::fs::write(path, content).map_err(|e| e.to_string())?;
     Ok(true)
 }

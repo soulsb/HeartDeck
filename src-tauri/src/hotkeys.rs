@@ -1,5 +1,6 @@
 //! System-wide key combinations.
 
+use heartdeck_core::session::Mark;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -17,6 +18,8 @@ pub fn apply(handle: &AppHandle) {
     errors.toggle = register(handle, &keys.toggle, |handle, app| {
         app.show_overlay(handle, !app.settings().overlay.visible);
     });
+    errors.challenge = register(handle, &keys.challenge, |_, app| app.toggle_challenge());
+    errors.tilt = register(handle, &keys.tilt, |_, app| app.mark(&[Mark::Tilt]));
     app.set_hotkey_errors(handle, errors);
 }
 

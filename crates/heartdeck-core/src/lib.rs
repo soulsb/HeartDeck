@@ -2,13 +2,21 @@
 //! the simulator, the current heart rate state, themes, recorded sessions and the settings file.
 
 pub mod ble;
+pub mod discord;
+pub mod effects;
 pub mod engine;
+pub mod games;
+pub mod gsi;
 pub mod hrs;
 pub mod logfile;
+pub mod lol;
 pub mod server;
 pub mod session;
 pub mod settings;
 pub mod sim;
 pub mod state;
 pub mod themes;
+pub mod tilt;
+pub mod twitch;
+pub mod vrchat;
 pub mod zones;

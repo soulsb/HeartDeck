@@ -12,7 +12,7 @@ Thank you! You can write in English or Russian.
 
 - `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` must pass. The checks in GitHub Actions also start the installed app on real Windows and macOS desktops.
 - Texts live in `ui/i18n.js`. Every text needs both languages.
-- The heart rate stays on the user's computer. A change that sends anything to the internet will not be accepted.
+- The heart rate stays on the user's computer. The only exceptions are other services the user switches on one by one (VRChat, Discord, Twitch); they are off by default. Nothing else may be sent to the internet.
 - Never write the heart rate or the name of a sensor into the log.
 - Do not copy code from projects with other licenses, such as the GPL or PolyForm ones.
 
@@ -38,6 +38,10 @@ npm run tauri build    # installer
 | `scripts/smoke` | Checks of the installed app on a real desktop, run by GitHub Actions |
 
 Set `HEARTDECK_CONFIG_DIR` to use a separate settings folder.
+
+Discord and Twitch need the number of a registered application. It goes into `APPLICATION` in `discord.rs` and `twitch.rs`; until then their switches are hidden. To try your own, set `HEARTDECK_DISCORD_ID` or `HEARTDECK_TWITCH_ID`.
+
+A recorded session is a text file in the `sessions` folder of the settings. Its format is described in `session.rs`.
 
 ## How much it takes
 

@@ -48,6 +48,8 @@ class Stage {
   constructor(host, { still = false } = {}) {
     this.host = host;
     this.still = still;
+    /** Called with the heart rate at every beat. */
+    this.onBeat = null;
     this.root = host.attachShadow({ mode: "open" });
     this.state = null;
     this.size = [3, 1.2];
@@ -136,6 +138,7 @@ class Stage {
       return;
     }
     this.lastBeat = performance.now();
+    this.onBeat?.(bpm);
     for (const node of this.stage.querySelectorAll("[data-beat]")) {
       node.style.animation = "none";
       void node.getBoundingClientRect();

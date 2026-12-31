@@ -7,7 +7,9 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{sim::Scenario, themes::Looks, zones::MaxHr};
+use crate::{
+    effects::Effects, games::Game, gsi::ValveGame, sim::Scenario, themes::Looks, zones::MaxHr,
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -60,6 +62,11 @@ pub struct Settings {
     /// Whether sessions are written to the history.
     pub record: bool,
     pub hotkeys: Hotkeys,
+    pub effects: Effects,
+    /// Games the user has added to the known ones.
+    pub games: Vec<Game>,
+    pub events: GameEvents,
+    pub links: Links,
     /// `None` follows the system.
     pub language: Option<Language>,
     /// `None` follows the system.
@@ -70,6 +77,47 @@ pub struct Settings {
     pub onboarded: bool,
     /// Ask GitHub about new versions. The only request HeartDeck makes to the internet.
     pub check_updates: bool,
+}
+
+/// Games whose kills, deaths and rounds are marked in the history.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GameEvents {
+    /// These two need a file in the folder of the game, so they wait for the user.
+    pub cs2: bool,
+    pub dota: bool,
+    pub lol: bool,
+    /// The key in those files, made when it is first needed.
+    pub key: String,
+}
+
+impl GameEvents {
+    pub fn valve(&mut self, game: ValveGame) -> &mut bool {
+        match game {
+            ValveGame::Cs2 => &mut self.cs2,
+            ValveGame::Dota => &mut self.dota,
+        }
+    }
+}
+
+impl Default for GameEvents {
+    fn default() -> Self {
+        Self {
+            cs2: false,
+            dota: false,
+            lol: true,
+            key: String::new(),
+        }
+    }
+}
+
+/// Other programs and services that get the heart rate. Each one only if the user wants it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Links {
+    pub vrchat: bool,
+    pub discord: bool,
+    pub twitch: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +143,10 @@ pub struct Hotkeys {
     pub edit: String,
     /// Shows and hides the overlay.
     pub toggle: String,
+    /// Starts and stops the challenge.
+    pub challenge: String,
+    /// Marks the moment of a tilt in the history.
+    pub tilt: String,
 }
 
 impl Default for Hotkeys {
@@ -102,6 +154,8 @@ impl Default for Hotkeys {
         Self {
             edit: "Control+Alt+KeyH".into(),
             toggle: "Control+Alt+KeyJ".into(),
+            challenge: String::new(),
+            tilt: String::new(),
         }
     }
 }
@@ -131,6 +185,23 @@ impl Settings {
         }
     }
 
+    /// Adds a game or changes the name of a known one.
+    pub fn add_game(&mut self, program: &str, name: &str) {
+        let (program, name) = (program.trim(), name.trim());
+        if program.is_empty() || name.is_empty() {
+            return;
+        }
+        self.remove_game(program);
+        self.games.push(Game {
+            program: program.into(),
+            name: name.chars().take(60).collect(),
+        });
+    }
+
+    pub fn remove_game(&mut self, program: &str) {
+        self.games.retain(|game| game.program != program);
+    }
+
     /// Also stops using the sensor if it is the current one.
     pub fn forget_device(&mut self, id: &str) {
         self.devices.retain(|d| d.id != id);
@@ -151,6 +222,10 @@ impl Default for Settings {
             max_hr: MaxHr::default(),
             record: true,
             hotkeys: Hotkeys::default(),
+            effects: Effects::default(),
+            games: Vec::new(),
+            events: GameEvents::default(),
+            links: Links::default(),
             language: None,
             appearance: None,
             close_to_tray: true,

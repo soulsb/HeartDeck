@@ -115,7 +115,7 @@ function capture(action) {
 
 function listHotkeys() {
   $("hotkeys").replaceChildren(
-    ...["edit", "toggle"].map((action) => {
+    ...["edit", "toggle", "challenge", "tilt"].map((action) => {
       const keys = app.hotkeys[action];
       const now = capturing === action;
       const note = now ? captureNote : app.hotkey_errors[action] && "taken";

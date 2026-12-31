@@ -31,7 +31,8 @@ Remove-Item $config -Recurse -Force -ErrorAction SilentlyContinue
 New-Item $config -ItemType Directory | Out-Null
 @'
 {"onboarded":true,"appearance":"dark","source":{"kind":"simulator","scenario":"rest"},
- "overlay":{"visible":true,"position":[200,200],"size":[300,120]}}
+ "overlay":{"visible":true,"position":[200,200],"size":[300,120]},
+ "effects":{"sound":{"overlay":true,"volume":0.1}}}
 '@ | Set-Content (Join-Path $config 'settings.json') -Encoding ascii
 $env:HEARTDECK_CONFIG_DIR = $config
 
@@ -164,6 +165,7 @@ Check ($status -eq 'no_adapter') "without an adapter the state is no_adapter (go
 
 $log = Get-Content (Join-Path $config 'heartdeck.log') -Raw
 Write-Host $log
+Check ($log -notmatch 'sound is blocked|ERROR') 'the heartbeat sound is allowed and the pages have no errors'
 Check ($log -match 'INFO' -and $log -notmatch 'Smoke test|bpm') 'the log is written and has no sensor name in it'
 
 $game.Close()
