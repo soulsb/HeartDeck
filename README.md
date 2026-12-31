@@ -54,12 +54,11 @@ HeartDeck has no server. The sensor, settings and history stay on your computer,
 
 ## How much it takes
 
-One hour with the overlay shown and the settings window closed, all web view processes included, measured by [scripts/measure.py](scripts/measure.py) on GitHub's virtual machines (4 cores, no graphics card):
+One hour with the overlay shown and the settings window closed, all web view processes included, measured by [scripts/measure.py](scripts/measure.py) on GitHub's virtual machine (4 cores, no graphics card):
 
 | | Memory, average | Highest | Processor, average |
 | --- | --- | --- | --- |
 | Windows Server 2025 | 80 MB | 141 MB | 0.1% (0.3% of one core) |
-| macOS 26, Intel | 75 MB | 99 MB | 1.4% (5.4% of one core) |
 
 An ordinary computer with a graphics card will show other numbers.
 

@@ -2,8 +2,6 @@
 name: measure
 on:
   workflow_dispatch:
-  push:
-    paths: [.github/workflows/measure.yml, scripts/measure.py]
 permissions:
   contents: read
 jobs:
