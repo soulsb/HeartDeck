@@ -8,7 +8,7 @@ use tauri::{
     WebviewWindow, WebviewWindowBuilder,
 };
 
-use crate::app::App;
+use crate::{app::App, overlay};
 
 pub const LABEL: &str = "big";
 
@@ -77,8 +77,38 @@ fn open(handle: &AppHandle) -> tauri::Result<()> {
 fn fill(window: &WebviewWindow, full: bool) -> tauri::Result<()> {
     window.set_simple_fullscreen(full)?;
     FULL.store(full, Ordering::Relaxed);
+    focused(window.app_handle(), window.is_focused().unwrap_or(false));
     // The change takes the keyboard away from the page, and Esc would do nothing.
     AsRef::<Webview>::as_ref(window).set_focus()
+}
+
+/// While the big screen is used, nothing is drawn above it: not the small window with the same
+/// pulse, and on macOS not the Dock, which does not always hide when it is asked to. When the
+/// user goes to another program, everything is as before.
+pub fn focused(handle: &AppHandle, focused: bool) {
+    let alone = focused && FULL.load(Ordering::Relaxed);
+    if handle.state::<App>().settings().overlay.visible {
+        overlay::set_visible(handle, !alone);
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(window) = handle.get_webview_window(LABEL) {
+        let raised = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            use tauri_nspanel::objc2_app_kit::{
+                NSNormalWindowLevel, NSStatusWindowLevel, NSWindow,
+            };
+            let Ok(pointer) = raised.ns_window() else {
+                return;
+            };
+            // SAFETY: the window exists as long as `raised`, and this is the main thread.
+            let native = unsafe { &*pointer.cast::<NSWindow>() };
+            native.setLevel(if alone {
+                NSStatusWindowLevel
+            } else {
+                NSNormalWindowLevel
+            });
+        });
+    }
 }
 
 /// For callers on the window thread.
@@ -102,6 +132,8 @@ pub fn closing(handle: &AppHandle) {
 
 pub fn closed(handle: &AppHandle) {
     handle.state::<App>().set_big_open(false);
+    FULL.store(false, Ordering::Relaxed);
+    focused(handle, false);
     #[cfg(target_os = "macos")]
     drop(AWAKE.lock().unwrap().take());
 }

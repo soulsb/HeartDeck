@@ -196,7 +196,7 @@ inspect("fullscreen")
 // The big screen, opened at the start, and the link for a phone by the address in the network.
 run("/usr/bin/pkill", ["-x", "heartdeck"])
 wait(2)
-try! #"{"onboarded":true,"source":{"kind":"simulator","scenario":"rest"},"overlay":{"visible":false},"phone":{"on":true,"key":"smoketestkey"}}"#
+try! #"{"onboarded":true,"source":{"kind":"simulator","scenario":"rest"},"overlay":{"visible":true},"phone":{"on":true,"key":"smoketestkey"}}"#
     .write(toFile: config + "/settings.json", atomically: true, encoding: .utf8)
 run("/usr/bin/open", ["-n", appPath, "--env", "HEARTDECK_CONFIG_DIR=\(config)", "--args", "--big"])
 wait(12)
@@ -208,7 +208,9 @@ run("/usr/sbin/screencapture", ["-x", "-t", "png", "/tmp/smoke-big.png"])
 if let data = try? Data(contentsOf: URL(fileURLWithPath: "/tmp/smoke-big.png")), let image = NSBitmapImageRep(data: data) {
     let (right, bottom) = (image.pixelsWide - 5, image.pixelsHigh - 5)
     // The colors of the display differ from those of the page, so only blue is asked for.
-    let blue = [(5, 5), (right, 5), (5, bottom), (right, bottom)].allSatisfy { x, y in
+    // The Dock would be in the middle at the bottom.
+    let dock = (right / 2, bottom - image.pixelsHigh / 20)
+    let blue = [(5, 5), (right, 5), (5, bottom), (right, bottom), dock].allSatisfy { x, y in
         guard let c = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
         return c.blueComponent > 0.85 && c.redComponent < 0.5
     }

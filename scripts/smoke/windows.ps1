@@ -156,7 +156,7 @@ Write-Host "settings JPG: $([Convert]::ToBase64String($stream.ToArray()))"
 
 # The big screen, opened by a second start, and the link for a phone by the address in the network.
 Stop-Process -Id $process.Id; $process.WaitForExit(); Wait 1
-'{"onboarded":true,"source":{"kind":"simulator","scenario":"rest"},"overlay":{"visible":false},"phone":{"on":true,"key":"smoketestkey"}}' |
+'{"onboarded":true,"source":{"kind":"simulator","scenario":"rest"},"overlay":{"visible":true},"phone":{"on":true,"key":"smoketestkey"}}' |
   Set-Content (Join-Path $config 'settings.json') -Encoding ascii
 $process = Start-Process $Exe -PassThru
 Wait 8

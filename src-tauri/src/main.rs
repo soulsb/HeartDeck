@@ -276,6 +276,7 @@ fn main() {
             if window.label() == big::LABEL {
                 match event {
                     WindowEvent::CloseRequested { .. } => big::closing(handle),
+                    WindowEvent::Focused(focused) => big::focused(handle, *focused),
                     WindowEvent::Destroyed => big::closed(handle),
                     _ => {}
                 }
