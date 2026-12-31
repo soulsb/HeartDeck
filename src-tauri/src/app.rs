@@ -17,15 +17,15 @@ use heartdeck_core::{
     server::{Server, ServerStatus},
     session::{self, Recorder, SessionDetails, SessionInfo},
     settings::{
-        Corner, Device, DeviceKind, Hotkeys, Language, Settings, Source, Store, DEFAULT_SIZE,
-        MAX_WIDTH, MIN_SIZE,
+        Appearance, Corner, Device, DeviceKind, Hotkeys, Language, Settings, Source, Store,
+        DEFAULT_SIZE, MAX_WIDTH, MIN_SIZE,
     },
     state::HrState,
     themes::{Look, ThemeInfo, Themes, View, Views},
     zones::MaxHr,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, State, Theme};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
@@ -72,6 +72,7 @@ pub struct Snapshot {
     exclusive_game: bool,
     language: Language,
     language_chosen: Option<Language>,
+    appearance: Option<Appearance>,
     autostart: bool,
     close_to_tray: bool,
     onboarded: bool,
@@ -236,6 +237,7 @@ impl App {
             exclusive_game: self.exclusive_game.load(Ordering::Relaxed),
             language: self.language(),
             language_chosen: settings.language,
+            appearance: settings.appearance,
             autostart: self.autostart.load(Ordering::Relaxed),
             close_to_tray: settings.close_to_tray,
             onboarded: settings.onboarded,
@@ -566,6 +568,20 @@ pub fn set_hotkeys(handle: AppHandle, app: State<'_, App>, hotkeys: Hotkeys) {
 #[tauri::command]
 pub fn set_language(handle: AppHandle, app: State<'_, App>, language: Option<Language>) {
     app.update(&handle, |s| s.language = language);
+}
+
+/// The frame of the window is drawn by the system, so the system has to know too.
+pub fn apply_appearance(handle: &AppHandle, appearance: Option<Appearance>) {
+    handle.set_theme(appearance.map(|a| match a {
+        Appearance::Light => Theme::Light,
+        Appearance::Dark => Theme::Dark,
+    }));
+}
+
+#[tauri::command]
+pub fn set_appearance(handle: AppHandle, app: State<'_, App>, appearance: Option<Appearance>) {
+    apply_appearance(&handle, appearance);
+    app.update(&handle, |s| s.appearance = appearance);
 }
 
 #[tauri::command]

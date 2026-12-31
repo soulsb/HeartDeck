@@ -52,6 +52,9 @@ const TEXT = {
     options: {
       language: "Язык",
       system: "Как в системе",
+      appearance: "Тема",
+      light: "Светлая",
+      dark: "Тёмная",
       autostart: "Запускать вместе с компьютером",
       background: "Работать, когда окно закрыто",
       tray: "Значок останется рядом с часами",
@@ -242,6 +245,9 @@ const TEXT = {
     options: {
       language: "Language",
       system: "Same as the system",
+      appearance: "Theme",
+      light: "Light",
+      dark: "Dark",
       autostart: "Start with the computer",
       background: "Keep running when the window is closed",
       tray: "The icon stays next to the clock",

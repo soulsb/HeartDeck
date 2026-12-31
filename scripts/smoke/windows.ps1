@@ -30,7 +30,7 @@ $config = Join-Path $env:TEMP 'heartdeck-smoke'
 Remove-Item $config -Recurse -Force -ErrorAction SilentlyContinue
 New-Item $config -ItemType Directory | Out-Null
 @'
-{"onboarded":true,"source":{"kind":"simulator","scenario":"rest"},
+{"onboarded":true,"appearance":"dark","source":{"kind":"simulator","scenario":"rest"},
  "overlay":{"visible":true,"position":[200,200],"size":[300,120]}}
 '@ | Set-Content (Join-Path $config 'settings.json') -Encoding ascii
 $env:HEARTDECK_CONFIG_DIR = $config

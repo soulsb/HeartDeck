@@ -106,6 +106,7 @@ fn main() {
             app::pause_hotkeys,
             app::set_hotkeys,
             app::set_language,
+            app::set_appearance,
             app::set_close_to_tray,
             app::set_onboarded,
             app::set_autostart,
@@ -136,6 +137,7 @@ fn main() {
             let views = state.subscribe_views();
             tauri_app.manage(state);
 
+            app::apply_appearance(handle, settings.appearance);
             overlay::create(handle, &settings.overlay)?;
 
             tray::create(handle)?;

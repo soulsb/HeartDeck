@@ -85,7 +85,7 @@ try? FileManager.default.removeItem(atPath: config)
 try! FileManager.default.createDirectory(atPath: config, withIntermediateDirectories: true)
 let scale = Int(screen.backingScaleFactor)
 try! """
-{"onboarded":true,"source":{"kind":"simulator","scenario":"rest"},
+{"onboarded":true,"appearance":"dark","source":{"kind":"simulator","scenario":"rest"},
  "overlay":{"visible":true,"position":[\(200 * scale),\(200 * scale)],"size":[300,120]}}
 """.write(toFile: config + "/settings.json", atomically: true, encoding: .utf8)
 run("/usr/bin/open", ["-n", appPath, "--env", "HEARTDECK_CONFIG_DIR=\(config)"])

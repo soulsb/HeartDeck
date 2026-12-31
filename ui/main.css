@@ -1,8 +1,9 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #f5f5f7;
   --side: #ebebee;
   --card: #fff;
+  --raised: #fff;
   --line: #e3e3e8;
   --control: #e9e9ed;
   --hover: #dfdfe4;
@@ -18,24 +19,25 @@
   --zone-4: #a01a30;
   --zone-5: #6b0d20;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1c1c1e;
-    --side: #252528;
-    --card: #2a2a2d;
-    --line: #3a3a3e;
-    --control: #3c3c41;
-    --hover: #4a4a50;
-    --text: #f5f5f7;
-    --quiet: #a5a5ac;
-    --accent: #ff5266;
-    --on-accent: #1b0a0d;
-    --zone-1: #8f3344;
-    --zone-2: #b04355;
-    --zone-3: #d65866;
-    --zone-4: #f08a95;
-    --zone-5: #ffc4c9;
-  }
+/* Set by tools.js: the choice in the settings, or what the system has. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1c1c1e;
+  --side: #252528;
+  --card: #2a2a2d;
+  --raised: #636368;
+  --line: #3a3a3e;
+  --control: #3c3c41;
+  --hover: #4a4a50;
+  --text: #f5f5f7;
+  --quiet: #a5a5ac;
+  --accent: #ff5266;
+  --on-accent: #1b0a0d;
+  --zone-1: #8f3344;
+  --zone-2: #b04355;
+  --zone-3: #d65866;
+  --zone-4: #f08a95;
+  --zone-5: #ffc4c9;
 }
 
 * { box-sizing: border-box; }
@@ -215,7 +217,7 @@ input[type="color"]::-webkit-color-swatch { border: 1px solid var(--line); borde
 .segments { display: flex; padding: 2px; border-radius: 9px; background: var(--control); }
 .segments input { position: absolute; opacity: 0; }
 .segments span { display: block; padding: 4px 12px; border-radius: 7px; }
-.segments input:checked + span { background: var(--card); box-shadow: 0 1px 3px rgb(0 0 0 / 0.2); font-weight: 600; }
+.segments input:checked + span { background: var(--raised); box-shadow: 0 1px 3px rgb(0 0 0 / 0.2); font-weight: 600; }
 .segments input:focus-visible + span { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); }
 
 kbd { padding: 2px 7px; border-radius: 6px; background: var(--control); color: var(--text); font: inherit; font-size: 12.5px; white-space: nowrap; }

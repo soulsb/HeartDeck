@@ -62,6 +62,8 @@ pub struct Settings {
     pub hotkeys: Hotkeys,
     /// `None` follows the system.
     pub language: Option<Language>,
+    /// `None` follows the system.
+    pub appearance: Option<Appearance>,
     /// Closing the window leaves HeartDeck in the tray.
     pub close_to_tray: bool,
     /// The first-run guide was finished or skipped.
@@ -75,6 +77,14 @@ pub struct Settings {
 pub enum Language {
     Ru,
     En,
+}
+
+/// Colors of the settings window. The pulse above the game has its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    Light,
+    Dark,
 }
 
 /// Combinations like `Control+Alt+KeyH`. Empty means that there is none.
@@ -142,6 +152,7 @@ impl Default for Settings {
             record: true,
             hotkeys: Hotkeys::default(),
             language: None,
+            appearance: None,
             close_to_tray: true,
             onboarded: false,
             check_updates: true,

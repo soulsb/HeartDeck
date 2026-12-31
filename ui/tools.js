@@ -6,6 +6,18 @@ const MAC = navigator.platform.startsWith("Mac");
 const WINDOWS = navigator.platform.startsWith("Win");
 document.documentElement.classList.toggle("mac", MAC);
 
+// The choice is kept by the program; the copy here is what the page can read before the first draw.
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+function showTheme() {
+  document.documentElement.dataset.theme = localStorage.getItem("appearance") || (systemDark.matches ? "dark" : "light");
+}
+function useAppearance(appearance) {
+  localStorage.setItem("appearance", appearance ?? "");
+  showTheme();
+}
+systemDark.addEventListener("change", showTheme);
+showTheme();
+
 const $ = (id) => document.getElementById(id);
 
 function make(tag, attributes = {}, ...children) {

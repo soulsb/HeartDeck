@@ -10,6 +10,7 @@ function setField(input, value) {
   if (input !== document.activeElement) input.value = value;
 }
 const maxBy = [...document.querySelectorAll("[name=max-by]")];
+const appearances = [...document.querySelectorAll("[name=appearance]")];
 function onOptions(app) {
   const { max_hr, max_bpm, record } = app;
   for (const radio of maxBy) radio.checked = radio.value === max_hr.by;
@@ -20,6 +21,8 @@ function onOptions(app) {
   $("max-hr").textContent = `${max_bpm} ${t("bpm")}`;
   $("record").checked = record;
   $("language").value = app.language_chosen ?? "";
+  for (const radio of appearances) radio.checked = radio.value === (app.appearance ?? "");
+  useAppearance(app.appearance);
   $("autostart").checked = app.autostart;
   $("close-to-tray").checked = app.close_to_tray;
   $("check-updates").checked = app.check_updates;
@@ -42,6 +45,9 @@ for (const input of [...maxBy, $("age"), $("own-max")]) input.addEventListener("
 $("record").addEventListener("change", (e) => invoke("set_recording", { on: e.target.checked }));
 
 $("language").addEventListener("change", (e) => invoke("set_language", { language: e.target.value || null }));
+for (const radio of appearances) {
+  radio.addEventListener("change", () => invoke("set_appearance", { appearance: radio.value || null }));
+}
 $("autostart").addEventListener("change", (e) => invoke("set_autostart", { on: e.target.checked }));
 $("close-to-tray").addEventListener("change", (e) => invoke("set_close_to_tray", { on: e.target.checked }));
 $("check-updates").addEventListener("change", (e) => invoke("set_check_updates", { on: e.target.checked }));
