@@ -6,7 +6,7 @@ Thank you! You can write in English or Russian.
 
 **A problem.** Use the "Problem" form and attach the log: *Settings → Save the error log*. It has no heart rate and no sensor name in it.
 
-**A theme.** [docs/themes.md](docs/themes.md) explains the format. Try it above a dark and a light picture, at three digits, and with the simulator's lost connection. Then open an issue with the "Theme" form, or a pull request that adds a folder to `themes/`.
+**A theme.** [docs/themes.md](docs/themes.md) explains the format. Try it above a dark and a light picture, at three digits, and with the demo's lost connection. Then open an issue with the "Theme" form, or a pull request that adds a folder to `themes/`.
 
 **Code.** For anything larger than a fix, open an issue first so that no work is lost.
 
@@ -17,6 +17,38 @@ Thank you! You can write in English or Russian.
 - Do not copy code from projects with other licenses, such as the GPL or PolyForm ones.
 
 Everything you contribute is published under the [MIT license](LICENSE).
+
+## Building it yourself
+
+You need [Rust](https://rustup.rs), Node.js and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
+
+```sh
+npm ci
+npm run tauri dev      # run
+cargo test --workspace # tests
+npm run tauri build    # installer
+```
+
+| Folder | Contents |
+| --- | --- |
+| `crates/heartdeck-core` | Sensors, simulator, state, sessions, settings, themes, local server. No windows, fully testable |
+| `src-tauri` | The app itself: windows, tray, hotkeys, commands |
+| `ui` | Main window, and `ui/overlay` shared by the overlay, OBS and the preview |
+| `themes` | Built-in themes and the template for new ones |
+| `scripts/smoke` | Checks of the installed app on a real desktop, run by GitHub Actions |
+
+Set `HEARTDECK_CONFIG_DIR` to use a separate settings folder.
+
+## How much it takes
+
+One hour with the overlay shown and the settings window closed, all web view processes included, measured by [scripts/measure.py](scripts/measure.py) on GitHub's virtual machines (4 cores, no graphics card):
+
+| | Memory, average | Highest | Processor, average |
+| --- | --- | --- | --- |
+| Windows Server 2025 | 80 MB | 141 MB | 0.1% (0.3% of one core) |
+| macOS 26, Intel | 75 MB | 99 MB | 1.4% (5.4% of one core) |
+
+An ordinary computer with a graphics card will show other numbers.
 
 ## Making a release
 

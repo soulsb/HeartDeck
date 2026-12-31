@@ -1,97 +1,98 @@
-# HeartDeck
+<p align="center"><a href="https://github.com/soulsb/HeartDeck/releases/latest"><img src="docs/images/banner-en.webp" alt="HeartDeck: your heart rate in the game and on the stream" width="100%"></a></p>
 
-**English** · [Русский](README.ru.md)
+<p align="center">
+  <a href="https://github.com/soulsb/HeartDeck/releases/latest"><img src="docs/images/download-windows-en.png" alt="Download for Windows" height="52"></a>
+  &nbsp;
+  <a href="https://github.com/soulsb/HeartDeck/releases/latest"><img src="docs/images/download-mac-en.png" alt="Download for Mac" height="52"></a>
+</p>
 
-Heart rate above your game and on your stream. Free, open source, for Windows and macOS. No account and no cloud: your heart rate stays on your computer.
+<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a></p>
 
-![The four built-in themes: beating heart, minimal, cardiogram and neon bar](docs/images/themes.png)
+Your hands are shaking in a 1v3, and nobody can see it. HeartDeck shows your heart rate right above the game, and your viewers see it on the stream.
 
-- **Any standard Bluetooth sensor**: chest straps, armbands and watches with the Heart Rate Service. If the signal is lost, HeartDeck reconnects by itself and never shows an old number as current.
-- **Overlay above the game** that lets clicks through. One hotkey to move it, another to hide it.
-- **OBS**: one link for a Browser source, with its own theme.
-- **Themes**: four built-in ones, colors, fonts and size, or [make your own](docs/themes.md) with HTML and CSS.
-- **Statistics**: minimum, average, maximum, chart and time in five zones for every session, export to CSV.
-- **[Local API](docs/local-api.md)** for your own bots and scripts.
-- **Simulator**, so you can set everything up without a sensor.
+**Free. No account. No cloud.** Put on a sensor, press one button, play.
 
-| Overlay settings | Statistics |
+![Four styles: beating heart, minimal, cardiogram and neon bar](docs/images/themes.png)
+
+## What it does
+
+| | |
 | --- | --- |
-| ![Overlay tab with a preview of the theme](docs/images/overlay-en.png) | ![Statistics tab with a heart rate chart](docs/images/stats-en.png) |
+| ❤️ **Above any game** | Pick a corner and a size. Clicks go through to the game |
+| 🎥 **On your stream** | One link for OBS and your viewers see your pulse |
+| 🎨 **In your style** | Four styles, any colors, or [make your own](docs/themes.md) |
+| 📈 **After the match** | A chart of every session: where you were calm and where you were on fire |
+| ⌚ **With your sensor** | Chest straps, armbands and watches with Bluetooth |
+| 🔒 **Only yours** | Your heart rate never leaves your computer |
 
-*The pictures show example data.*
+<table>
+  <tr>
+    <td><img src="docs/images/game-en.png" alt="Choosing a style, a color and a size"></td>
+    <td><img src="docs/images/history-en.png" alt="A heart rate chart of one session"></td>
+  </tr>
+  <tr>
+    <td align="center">Pick a look in seconds</td>
+    <td align="center">See how the match really went</td>
+  </tr>
+</table>
 
-## Install
+<sub>The pictures show example data.</sub>
 
-Download the installer from the [releases page](https://github.com/soulsb/HeartDeck/releases). If there is no release yet, test builds are attached to every [workflow run](https://github.com/soulsb/HeartDeck/actions/workflows/build.yml) (you have to be signed in to GitHub).
+## Start in a minute
 
-The installers are not signed, because a signature costs money every year. That is why the system warns you once:
+1. **[Download HeartDeck](https://github.com/soulsb/HeartDeck/releases/latest)** and install it.
+2. **Put on your sensor** and press **Find a sensor**. No sensor at hand? Press **Try without a sensor**.
+3. **Pick a corner** of the screen and start your game.
 
-**Windows 10 and 11.** Open the `.exe`. In the blue "Windows protected your PC" window press **More info**, then **Run anyway**.
-
-**macOS 13.3 or later.** Open the `.dmg` and drag HeartDeck to Applications. Open it; macOS says that it cannot check the app. Go to **System Settings → Privacy & Security**, scroll down, press **Open Anyway** next to HeartDeck and confirm. Then allow Bluetooth when macOS asks.
-
-To be sure that a file was not changed on the way, compare its checksum with `SHA256SUMS.txt` from the release.
-
-## First steps
-
-The program leads you through three steps: the sensor, the overlay and OBS.
-
-1. Put the sensor on, because many wake up only on the body, and disconnect it from your phone or watch: most sensors talk to one device at a time.
-2. Press `Ctrl + Alt + H` (`⌃ ⌥ H` on macOS), drag the overlay, press it again. `Ctrl + Alt + J` hides and shows it.
-3. For a stream, copy the link into an OBS **Browser** source, 400 × 160.
-
-**The overlay is not visible in the game?** Choose *borderless* or *windowed* mode in the graphics settings of the game. In exclusive full screen the game owns the whole picture and nothing can be drawn above it. OBS works in any mode.
-
-## Tested sensors
-
-Any sensor with the standard Bluetooth Heart Rate Service should work. None has been confirmed on this list yet. [Tell us about yours](https://github.com/soulsb/HeartDeck/issues/new/choose), whether it works or not.
-
-Sensors that only have ANT+ do not work yet. Some watches send their heart rate only after "heart rate broadcast" is turned on in the settings of the watch.
-
-## Privacy
-
-HeartDeck has no server. The sensor, settings and history stay on your computer, and the page for OBS opens only on it. The only request to the internet asks GitHub once a day whether there is a new version. You can turn it off in the settings.
-
-## How much it takes
-
-One hour with the overlay shown and the settings window closed, all web view processes included, measured by [scripts/measure.py](scripts/measure.py) on GitHub's virtual machine (4 cores, no graphics card):
-
-| | Memory, average | Highest | Processor, average |
-| --- | --- | --- | --- |
-| Windows Server 2025 | 80 MB | 141 MB | 0.1% (0.3% of one core) |
-
-An ordinary computer with a graphics card will show other numbers.
-
-## HeartDeck is not a medical device
-
-Do not use it to make decisions about your health.
-
-## Help the project
-
-[CONTRIBUTING.md](CONTRIBUTING.md) tells how to report a problem, share a theme or send code.
+Streaming? Open **Stream**, copy the link and add it to OBS as a **Browser** source.
 
 <details>
-<summary>Development</summary>
+<summary><b>The system shows a warning when I install it</b></summary>
 
-You need [Rust](https://rustup.rs), Node.js and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
+HeartDeck is free and has no paid signature, so the system asks once if you trust it.
 
-```sh
-npm ci
-npm run tauri dev      # run
-cargo test --workspace # tests
-npm run tauri build    # installer
-```
+- **Windows 10 and 11.** In the blue window press **More info**, then **Run anyway**.
+- **macOS 13.3 or later.** Drag HeartDeck to Applications and open it. Then go to **System Settings → Privacy & Security**, scroll down, press **Open Anyway** and confirm. Allow Bluetooth when macOS asks.
 
-| Folder | Contents |
-| --- | --- |
-| `crates/heartdeck-core` | Sensors, simulator, state, sessions, settings, themes, local server. No windows, fully testable |
-| `src-tauri` | The app itself: windows, tray, hotkeys, commands |
-| `ui` | Main window, and `ui/overlay` shared by the overlay, OBS and the preview |
-| `themes` | Built-in themes and the template for new ones |
-| `scripts/smoke` | Checks of the installed app on a real desktop, run by GitHub Actions |
-
-Set `HEARTDECK_CONFIG_DIR` to use a separate settings folder.
-
+To be sure that a file was not changed on the way, compare its checksum with `SHA256SUMS.txt` from the release.
 </details>
 
-[MIT license](LICENSE)
+<details>
+<summary><b>The download page is empty</b></summary>
+
+The first release is still being prepared. Until then test builds are attached to every [workflow run](https://github.com/soulsb/HeartDeck/actions/workflows/build.yml), but you have to be signed in to GitHub to download them.
+</details>
+
+<details>
+<summary><b>I can't see my heart rate in the game</b></summary>
+
+Choose *borderless* or *windowed* mode in the graphics settings of the game. In regular full screen nothing can be shown above it. OBS works in any mode.
+</details>
+
+<details>
+<summary><b>My sensor is not found</b></summary>
+
+Put it on, because many sensors wake up only on the body. Disconnect it from your phone or watch: most sensors talk to one device at a time. On a watch, turn on heart rate broadcasting first. Sensors that only have ANT+ do not work yet.
+</details>
+
+<details>
+<summary><b>Which sensors work?</b></summary>
+
+Any with the standard Bluetooth Heart Rate Service should. None has been confirmed on this list yet, so [tell us about yours](https://github.com/soulsb/HeartDeck/issues/new/choose), whether it works or not.
+</details>
+
+<details>
+<summary><b>What goes to the internet?</b></summary>
+
+Only one question a day to GitHub: is there a new version? You can turn it off in the settings. HeartDeck has no server, and the page for OBS opens only on your computer.
+</details>
+
+## Hotkeys
+
+`Ctrl + Alt + H` moves your heart rate around, `Ctrl + Alt + J` hides and shows it. On a Mac these are `⌃ ⌥ H` and `⌃ ⌥ J`. Both can be changed in the settings.
+
+## Join in
+
+[Report a problem or share a theme](https://github.com/soulsb/HeartDeck/issues/new/choose), build a bot on the [local API](docs/local-api.md), or [help with the code](CONTRIBUTING.md). If you like HeartDeck, give it a ⭐ so that other players find it.
+
+<sub>HeartDeck is not a medical device. Do not use it to make decisions about your health. [MIT license](LICENSE).</sub>
