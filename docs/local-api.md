@@ -8,6 +8,7 @@ The default address is `http://127.0.0.1:47800/`. If the port was taken on the f
 | --- | --- |
 | `/` | Transparent page for an OBS Browser source |
 | `/ws` | WebSocket: the current state right after connecting, then every change |
+| `/gsi` | Takes events from CS2 and Dota 2, with a key that only their files have |
 | `/api/heart` | The current state as one JSON object |
 
 ## Message
@@ -50,7 +51,7 @@ Both `/ws` and `/api/heart` give the same object:
 
 A program that reads slowly gets the latest state, not every state in between.
 
-`/ws?look=1` also sends `look` messages with the theme and colors chosen for OBS. They are for the OBS page itself and can change at any time.
+`/ws?look=1` also sends `look` messages with the theme and colors chosen for OBS, and `show` messages with alerts, the sound and the challenge. They are for the OBS page itself and can change at any time.
 
 ## Example
 

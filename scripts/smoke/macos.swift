@@ -86,7 +86,8 @@ try! FileManager.default.createDirectory(atPath: config, withIntermediateDirecto
 let scale = Int(screen.backingScaleFactor)
 try! """
 {"onboarded":true,"appearance":"dark","source":{"kind":"simulator","scenario":"rest"},
- "overlay":{"visible":true,"position":[\(200 * scale),\(200 * scale)],"size":[300,120]}}
+ "overlay":{"visible":true,"position":[\(200 * scale),\(200 * scale)],"size":[300,120]},
+ "effects":{"sound":{"overlay":true,"volume":0.1}}}
 """.write(toFile: config + "/settings.json", atomically: true, encoding: .utf8)
 run("/usr/bin/open", ["-n", appPath, "--env", "HEARTDECK_CONFIG_DIR=\(config)"])
 wait(10)
@@ -201,5 +202,8 @@ run("/usr/bin/open", ["-n", appPath, "--env", "HEARTDECK_CONFIG_DIR=\(config)"])
 wait(10)
 check(run("/bin/sh", ["-c", "curl -sf http://127.0.0.1:47800/api/heart"]) == 0, "the app keeps running when it uses Bluetooth")
 
+let log = (try? String(contentsOfFile: config + "/heartdeck.log", encoding: .utf8)) ?? ""
+print(log)
+check(!log.isEmpty && !log.contains("sound is blocked") && !log.contains("ERROR"), "the heartbeat sound is allowed and the pages have no errors")
 run("/usr/bin/pkill", ["-x", "heartdeck"])
 exit(failures == 0 ? 0 : 1)

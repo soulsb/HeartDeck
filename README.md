@@ -21,9 +21,12 @@ Your hands are shaking in a 1v3, and nobody can see it. HeartDeck shows your hea
 | ❤️ **Above any game** | Pick a corner and a size. Clicks go through to the game |
 | 🎥 **On your stream** | One link for OBS and your viewers see your pulse |
 | 🎨 **In your style** | Four styles, any colors, or [make your own](docs/themes.md) |
-| 📈 **After the match** | A chart of every session: where you were calm and where you were on fire |
+| 🔥 **When it gets hot** | A flash at a high heart rate and a heartbeat sound in your rhythm |
+| 🏆 **Challenge** | "Keep it below 110": a timer, a score and a penalty your viewers can see |
+| 📈 **After the match** | A chart of every session: where you were calm and where you were on fire. Separate for each game, with a picture ready to post |
+| 🎯 **Kills and deaths** | Marked on the chart in CS2, Dota 2 and League of Legends |
 | ⌚ **With your sensor** | Chest straps, armbands and watches with Bluetooth |
-| 🔒 **Only yours** | Your heart rate never leaves your computer |
+| 🔒 **Only yours** | Your heart rate stays on your computer unless you turn on the VRChat avatar |
 
 <table>
   <tr>
@@ -85,11 +88,19 @@ Any with the standard Bluetooth Heart Rate Service should. None has been confirm
 <summary><b>What goes to the internet?</b></summary>
 
 Only one question a day to GitHub: is there a new version? You can turn it off in the settings. HeartDeck has no server, and the page for OBS opens only on your computer.
+
+If you turn on "VRChat avatar", HeartDeck passes your heart rate to VRChat on the same computer, and VRChat shows it to other players. It is off by default.
+</details>
+
+<details>
+<summary><b>How does HeartDeck know about kills? Is it a cheat?</b></summary>
+
+It does not read the memory of games or change them. CS2 and Dota 2 send their events themselves through an official feature of Valve, League of Legends gives them on an official page of Riot on your computer. CS2 and Dota 2 need a small file in the folder of the game: HeartDeck adds it only if you turn this on in the settings, and deletes it when you turn it off. Dota 2 also needs the launch option `-gamestateintegration` in Steam.
 </details>
 
 ## Hotkeys
 
-`Ctrl + Alt + H` moves your heart rate around, `Ctrl + Alt + J` hides and shows it. On a Mac these are `⌃ ⌥ H` and `⌃ ⌥ J`. Both can be changed in the settings.
+`Ctrl + Alt + H` moves your heart rate around, `Ctrl + Alt + J` hides and shows it. On a Mac these are `⌃ ⌥ H` and `⌃ ⌥ J`. They can be changed in the settings, where you can also add keys for the challenge and for marking a tilt.
 
 ## Join in
 
