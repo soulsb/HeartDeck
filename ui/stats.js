@@ -2,7 +2,7 @@
 
 // The "History" page: history of sessions, one of them in detail.
 
-const stats = { list: [], chosen: null, timer: null };
+const stats = { list: [], chosen: null, game: null, timer: null };
 const SVG = "http://www.w3.org/2000/svg";
 
 function draw(tag, attributes = {}) {
@@ -50,12 +50,20 @@ async function refreshStats() {
 
 let shownSessions = "";
 function listSessions() {
-  const key = JSON.stringify([stats.list, stats.chosen, app?.devices]);
+  const games = [...new Set(stats.list.flatMap((s) => s.games.map((g) => g.name)))];
+  if (!games.includes(stats.game)) stats.game = null;
+  const key = JSON.stringify([stats.list, stats.chosen, stats.game, app?.devices]);
   if (key === shownSessions) return;
   shownSessions = key;
+  listGameChips(games);
+  // With a game chosen, a session shows only the part spent in it.
+  const partOf = (session) => (stats.game ? session.games.find((g) => g.name === stats.game)?.stats : session.stats);
+  const list = stats.list.filter(partOf);
+  showGameTiles(list.map(partOf));
   $("sessions").replaceChildren(
-    ...stats.list.map((session) => {
-      const { average, duration_ms } = session.stats;
+    ...list.map((session) => {
+      const { average, duration_ms, measured_ms } = partOf(session);
+      const names = stats.game ? "" : session.games.map((g) => g.name).join(", ");
       const button = make(
         "button",
         { ariaPressed: String(session.id === stats.chosen) },
@@ -64,7 +72,7 @@ function listSessions() {
           { className: "label" },
           startTime.format(session.id),
           make("small", {
-            textContent: [session.live ? t("stats.live") : duration(duration_ms), session.device && ownName(session.device)]
+            textContent: [session.live ? t("stats.live") : duration(stats.game ? measured_ms : duration_ms), names || (session.device && ownName(session.device))]
               .filter(Boolean)
               .join(" · "),
           }),
@@ -81,9 +89,60 @@ function listSessions() {
   );
 }
 
+function listGameChips(games) {
+  $("by-game").hidden = games.length === 0;
+  $("by-game").replaceChildren(
+    ...[null, ...games].map((game) => {
+      const button = make("button", { textContent: game ?? t("games.all"), ariaPressed: String(game === stats.game) });
+      button.addEventListener("click", () => {
+        stats.game = game;
+        listSessions();
+      });
+      return button;
+    }),
+  );
+}
+/** One game over all sessions. The average counts every minute the same. */
+function showGameTiles(parts) {
+  $("game-tiles").hidden = !stats.game;
+  if (!stats.game) return;
+  const time = parts.reduce((sum, p) => sum + p.measured_ms, 0);
+  const average = parts.reduce((sum, p) => sum + p.average * p.measured_ms, 0) / Math.max(1, time);
+  $("game-average").textContent = Math.round(average);
+  $("game-max").textContent = Math.max(...parts.map((p) => p.max));
+  $("game-min").textContent = Math.min(...parts.map((p) => p.min));
+  $("game-time").textContent = duration(time);
+}
+
+const MARKS = ["kill", "death", "round", "tilt"];
+/** Different shapes, so that they can be told apart without colors. */
+function drawMark(kind, x, y) {
+  const d = {
+    kill: `M${x - 3.5} ${y}a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0Z`,
+    death: `M${x - 3.5} ${y - 3.5}l7 7m0-7l-7 7`,
+    round: `M${x} ${y - 5}v10`,
+    tilt: `M${x} ${y - 4.5}l4.5 8h-9Z`,
+  }[kind];
+  return draw("path", { d, class: `mark ${kind}` });
+}
+function showLegend(marks) {
+  $("legend").replaceChildren(
+    ...MARKS.map((kind) => [kind, marks.filter(([, k]) => k === kind).length])
+      .filter(([, count]) => count)
+      .map(([kind, count]) => {
+        const sign = draw("svg", { width: 14, height: 14, viewBox: "0 0 14 14" });
+        sign.append(drawMark(kind, 7, 7));
+        return make("span", {}, sign, `${t(`mark.${kind}`)}: ${count}`);
+      }),
+  );
+}
+
 let shown = null;
 function showSession(session) {
+  if (session.id !== shown?.id) $("picture").hidden = true;
   shown = session;
+  $("session-games").textContent = session.games.map((g) => `${g.name} · ${duration(g.stats.measured_ms)}`).join(", ");
+  showLegend(session.marks);
   const { min, average, max, measured_ms, zones_ms } = session.stats;
   $("session-title").textContent = startTime.format(session.id) + (session.live ? ` · ${t("stats.live")}` : "");
   for (const [id, value] of Object.entries({ min, average, max })) $(`stat-${id}`).textContent = value;
@@ -115,7 +174,7 @@ function showSession(session) {
 const roundStep = (span, count, steps) => steps.find((step) => span / step <= count) ?? steps.at(-1);
 const TIME_STEPS = [10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800].map((s) => s * 1000);
 
-function drawChart({ segments, borders, stats: { min, average, max, duration_ms } }) {
+function drawChart({ segments, borders, marks, stats: { min, average, max, duration_ms } }) {
   const box = $("chart");
   const width = box.clientWidth;
   if (!width) return;
@@ -165,6 +224,12 @@ function drawChart({ segments, borders, stats: { min, average, max, duration_ms 
     svg.append(draw("path", { d: segment.length > 1 ? d : `${d}h.01`, class: "pulse" }));
   }
 
+  for (const [ms, kind] of marks) {
+    if (ms > span) continue;
+    if (kind === "round") svg.append(draw("line", { x1: x(ms), x2: x(ms), y1: top, y2: height - bottom, class: "round" }));
+    svg.append(drawMark(kind, x(ms), height - bottom - 8));
+  }
+
   const cursor = draw("g", { class: "cursor", visibility: "hidden" });
   const line = draw("line", { y1: top, y2: height - bottom });
   const dot = draw("circle", { r: 5 });
@@ -193,9 +258,10 @@ function drawChart({ segments, borders, stats: { min, average, max, duration_ms 
       dot.setAttribute("cy", y(bpm));
     }
     tip.hidden = false;
+    const near = marks.filter(([at]) => Math.abs(x(at) - x(ms)) < 5).map(([, kind]) => t(`mark.${kind}`));
     tip.replaceChildren(
       make("strong", { textContent: bpm === null ? t("stats.gap") : `${number.format(Math.round(bpm))} ${t("bpm")}` }),
-      ` ${clock(ms)}`,
+      ` ${[clock(ms), ...new Set(near)].join(" · ")}`,
     );
     tip.style.left = `${Math.min(Math.max(0, x(ms) - tip.offsetWidth / 2), width - tip.offsetWidth)}px`;
   };

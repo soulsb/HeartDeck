@@ -11,6 +11,14 @@
 //!
 //! A line is the time since the start in milliseconds and the heart rate, or `-` when there is
 //! none any more. Lines go to the file one by one, so a crash loses at most the last of them.
+//!
+//! Everything else starts with `@`, and readers skip what they do not know:
+//!
+//! ```text
+//! 2010 @game Counter-Strike 2     the game that is played from now on, nothing if none
+//! 2010 @rr 833,840                milliseconds between beats
+//! 5300 @kill                      also @death, @round and @tilt
+//! ```
 
 use std::{
     fs::{self, File, OpenOptions},
@@ -43,6 +51,25 @@ struct Header {
     device: Option<String>,
 }
 
+/// Something that happened, shown on the chart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mark {
+    Kill,
+    Death,
+    /// The end of a round or of a match.
+    Round,
+    /// The user was angry.
+    Tilt,
+}
+
+const MARKS: [(&str, Mark); 4] = [
+    ("@kill", Mark::Kill),
+    ("@death", Mark::Death),
+    ("@round", Mark::Round),
+    ("@tilt", Mark::Tilt),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Sample {
     at: u64,
@@ -63,6 +90,8 @@ pub struct Recorder {
     dir: PathBuf,
     enabled: bool,
     running: Option<Running>,
+    /// The game that is played now.
+    game: Option<String>,
     /// After a disk error nothing is written until the source changes, instead of failing every second.
     failed: bool,
 }
@@ -73,6 +102,7 @@ impl Recorder {
             dir,
             enabled,
             running: None,
+            game: None,
             failed: false,
         }
     }
@@ -105,6 +135,36 @@ impl Recorder {
         result
     }
 
+    /// Remembers which game is played from now on. Works before a session has started too.
+    pub fn set_game(&mut self, game: Option<String>, now: u64) -> io::Result<()> {
+        if self.game == game {
+            return Ok(());
+        }
+        // A line of the file must stay one line.
+        self.game = game.map(|name| name.replace(['\n', '\r'], " "));
+        let line = game_line(self.game.as_deref());
+        self.note(now, &line)
+    }
+
+    /// Puts a mark on the current session. Without one there is nothing to mark.
+    pub fn mark(&mut self, mark: Mark, now: u64) -> io::Result<()> {
+        let name = MARKS
+            .iter()
+            .find(|(_, m)| *m == mark)
+            .map(|(name, _)| *name);
+        self.note(now, name.unwrap_or_default())
+    }
+
+    fn note(&mut self, now: u64, text: &str) -> io::Result<()> {
+        match &mut self.running {
+            Some(running) => {
+                let at = now.saturating_sub(running.start).max(running.last.at);
+                running.file.write_all(format!("{at} {text}\n").as_bytes())
+            }
+            None => Ok(()),
+        }
+    }
+
     fn write(&mut self, state: &HrState) -> io::Result<()> {
         let now = state.updated_at;
         let expired = |r: &Running| now.saturating_sub(r.start + r.pulse) > END_AFTER_MS;
@@ -114,7 +174,9 @@ impl Recorder {
         let running = match &mut self.running {
             Some(running) => running,
             None if state.bpm.is_none() => return Ok(()),
-            None => self.running.insert(create(&self.dir, state)?),
+            None => self
+                .running
+                .insert(create(&self.dir, state, self.game.as_deref())?),
         };
         // The clock of the computer may be set back in the middle of a session.
         let at = now.saturating_sub(running.start).max(running.last.at);
@@ -125,7 +187,11 @@ impl Recorder {
         let line = match state.bpm {
             Some(bpm) => {
                 running.pulse = at;
-                format!("{at} {bpm}\n")
+                let beats: Vec<_> = state.rr_ms.iter().map(u16::to_string).collect();
+                match beats.as_slice() {
+                    [] => format!("{at} {bpm}\n"),
+                    beats => format!("{at} {bpm}\n{at} @rr {}\n", beats.join(",")),
+                }
             }
             None => format!("{at} -\n"),
         };
@@ -199,7 +265,11 @@ fn ids(dir: &Path) -> Vec<u64> {
         .collect()
 }
 
-fn create(dir: &Path, state: &HrState) -> io::Result<Running> {
+fn game_line(game: Option<&str>) -> String {
+    format!("@game {}", game.unwrap_or_default())
+}
+
+fn create(dir: &Path, state: &HrState, game: Option<&str>) -> io::Result<Running> {
     fs::create_dir_all(dir)?;
     let start = state.updated_at;
     let mut file = OpenOptions::new()
@@ -210,7 +280,11 @@ fn create(dir: &Path, state: &HrState) -> io::Result<Running> {
         v: 1,
         device: state.device.clone(),
     };
-    file.write_all(format!("{}\n", serde_json::to_string(&header)?).as_bytes())?;
+    let mut head = format!("{}\n", serde_json::to_string(&header)?);
+    if game.is_some() {
+        head += &format!("0 {}\n", game_line(game));
+    }
+    file.write_all(head.as_bytes())?;
     Ok(Running {
         start,
         file,
@@ -241,6 +315,15 @@ pub struct SessionInfo {
     /// Still being recorded.
     pub live: bool,
     pub stats: Stats,
+    /// Games in the order they were first played.
+    pub games: Vec<GameStats>,
+}
+
+/// The part of a session spent in one game.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GameStats {
+    pub name: String,
+    pub stats: Stats,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -251,6 +334,17 @@ pub struct SessionDetails {
     pub borders: [u16; 5],
     /// Pieces of the chart without breaks inside: milliseconds from the start and heart rate.
     pub segments: Vec<Vec<(u64, f32)>>,
+    pub marks: Vec<(u64, Mark)>,
+    /// From when to when which game was played.
+    pub plays: Vec<(u64, u64, String)>,
+}
+
+/// One file as it was read.
+struct Record {
+    info: SessionInfo,
+    samples: Vec<Sample>,
+    marks: Vec<(u64, Mark)>,
+    plays: Vec<(u64, u64, String)>,
 }
 
 /// Reads saved sessions. Does not hold the recorder, so slow disks do not delay the recording.
@@ -265,18 +359,25 @@ impl History {
         let mut ids = ids(&self.dir);
         ids.sort_unstable_by(|a, b| b.cmp(a));
         ids.into_iter()
-            .filter_map(|id| Some(self.read(id, max_hr).ok()?.0))
+            .filter_map(|id| Some(self.read(id, max_hr).ok()?.info))
             .filter(|info| info.live || info.stats.duration_ms >= SHORTEST_MS)
             .collect()
     }
 
     pub fn details(&self, id: u64, max_hr: u16, points: u64) -> io::Result<SessionDetails> {
-        let (info, samples) = self.read(id, max_hr)?;
+        let Record {
+            info,
+            samples,
+            marks,
+            plays,
+        } = self.read(id, max_hr)?;
         let lowest = |zone| (0..=max_hr).find(|&bpm| zones::zone(bpm, max_hr) == zone);
         Ok(SessionDetails {
             segments: segments(&samples, info.stats.duration_ms / points.max(1)),
             borders: [1, 2, 3, 4, 5].map(|zone| lowest(zone).unwrap_or(max_hr)),
             info,
+            marks,
+            plays,
         })
     }
 
@@ -295,7 +396,7 @@ impl History {
     where
         Z::Offset: std::fmt::Display,
     {
-        let (_, samples) = self.read(id, max_hr)?;
+        let samples = self.read(id, max_hr)?.samples;
         // Excel splits columns by the separator of the system language and needs the byte
         // order mark to read anything but Latin letters.
         let (separator, titles) = if russian {
@@ -322,33 +423,85 @@ impl History {
         Ok(csv)
     }
 
-    fn read(&self, id: u64, max_hr: u16) -> io::Result<(SessionInfo, Vec<Sample>)> {
+    fn read(&self, id: u64, max_hr: u16) -> io::Result<Record> {
         let text = String::from_utf8_lossy(&fs::read(path(&self.dir, id))?).into_owned();
         // What follows the last line end was cut off by a crash.
         let whole = text.rsplit_once('\n').map_or("", |(whole, _)| whole);
         let mut lines = whole.lines();
         let header: Header = serde_json::from_str(lines.next().unwrap_or_default())?;
-        let samples: Vec<_> = lines.filter_map(parse_line).collect();
+        let (mut samples, mut marks, mut switches) = (Vec::new(), Vec::new(), Vec::new());
+        for (at, text) in lines.filter_map(|line| line.split_once(' ')) {
+            let Ok(at) = at.parse() else { continue };
+            if let Some(name) = text.strip_prefix("@game") {
+                switches.push((at, name.trim()));
+            } else if let Some((_, mark)) = MARKS.iter().find(|(name, _)| *name == text) {
+                marks.push((at, *mark));
+            } else if let Some(bpm) = parse_bpm(text) {
+                samples.push(Sample { at, bpm });
+            }
+        }
         let stats = stats(&samples, max_hr).ok_or(io::ErrorKind::InvalidData)?;
+        let end = samples.last().map_or(0, |s| s.at + 1);
+        let plays: Vec<_> = switches
+            .iter()
+            .enumerate()
+            .map(|(i, (from, name))| {
+                let to = switches.get(i + 1).map_or(end, |(at, _)| *at);
+                (*from, to.max(*from), name.to_string())
+            })
+            .filter(|(_, _, name)| !name.is_empty())
+            .collect();
         let info = SessionInfo {
             id,
             device: header.device,
             live: self.live == Some(id),
             stats,
+            games: games(&samples, &plays, max_hr),
         };
-        Ok((info, samples))
+        Ok(Record {
+            info,
+            samples,
+            marks,
+            plays,
+        })
     }
 }
 
-fn parse_line(line: &str) -> Option<Sample> {
-    let (at, bpm) = line.split_once(' ')?;
-    Some(Sample {
-        at: at.parse().ok()?,
-        bpm: match bpm {
-            "-" => None,
-            bpm => Some(bpm.parse().ok()?),
-        },
-    })
+/// `Some(None)` is a known absence of a heart rate, `None` is not a value at all.
+fn parse_bpm(text: &str) -> Option<Option<u16>> {
+    match text {
+        "-" => Some(None),
+        bpm => bpm.parse().ok().map(Some),
+    }
+}
+
+/// A game that was only looked at is left out.
+fn games(samples: &[Sample], plays: &[(u64, u64, String)], max_hr: u16) -> Vec<GameStats> {
+    let mut names: Vec<&String> = Vec::new();
+    for (_, _, name) in plays {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let stats_of = |game: &String| {
+        let mine: Vec<_> = plays.iter().filter(|(_, _, name)| name == game).collect();
+        let inside = |s: &&Sample| {
+            mine.iter()
+                .any(|(from, to, _)| (*from..*to).contains(&s.at))
+        };
+        let samples: Vec<_> = samples.iter().filter(inside).copied().collect();
+        stats(&samples, max_hr)
+    };
+    names
+        .into_iter()
+        .filter_map(|name| {
+            Some(GameStats {
+                name: name.clone(),
+                stats: stats_of(name)?,
+            })
+        })
+        .filter(|game| game.stats.measured_ms >= SHORTEST_MS)
+        .collect()
 }
 
 /// How long each heart rate lasted, and whether a break follows it.
@@ -572,6 +725,64 @@ mod tests {
         assert_eq!(only(&recorder).info.stats.min, 150);
         recorder.delete(START + 60_000).unwrap();
         assert!(ids(&recorder.dir).is_empty());
+    }
+
+    #[test]
+    fn games_divide_a_session() {
+        let (_dir, mut recorder) = recorder();
+        // The game was open before the sensor.
+        recorder.set_game(Some("Dota 2".into()), START).unwrap();
+        play(&mut recorder, 0, 60, 100);
+        recorder.set_game(None, START + 60_000).unwrap();
+        play(&mut recorder, 60, 120, 80);
+        recorder
+            .set_game(Some("Counter-Strike 2".into()), START + 120_000)
+            .unwrap();
+        play(&mut recorder, 120, 180, 150);
+        recorder
+            .set_game(Some("Dota 2".into()), START + 180_000)
+            .unwrap();
+        play(&mut recorder, 180, 240, 120);
+        recorder
+            .set_game(Some("Looked at".into()), START + 240_000)
+            .unwrap();
+        play(&mut recorder, 240, 250, 120);
+        recorder.finish();
+        let session = only(&recorder);
+        let games: Vec<_> = session
+            .info
+            .games
+            .iter()
+            .map(|g| (g.name.as_str(), g.stats.average, g.stats.max))
+            .collect();
+        assert_eq!(
+            games,
+            [("Dota 2", 110, 120), ("Counter-Strike 2", 150, 150)]
+        );
+        assert_eq!(session.plays.len(), 4);
+        assert_eq!(session.plays[0], (0, 60_000, "Dota 2".into()));
+    }
+
+    #[test]
+    fn marks_and_beats_do_not_disturb_the_heart_rate() {
+        let (_dir, mut recorder) = recorder();
+        recorder.mark(Mark::Kill, START).unwrap();
+        for second in 0..60 {
+            let beats = HrState {
+                rr_ms: vec![600, 610],
+                ..state(second * 1000, 100)
+            };
+            recorder.feed(&beats).unwrap();
+        }
+        recorder.mark(Mark::Kill, START + 59_500).unwrap();
+        recorder.mark(Mark::Tilt, START + 59_700).unwrap();
+        recorder.finish();
+        let session = only(&recorder);
+        assert_eq!(session.marks, [(59_500, Mark::Kill), (59_700, Mark::Tilt)]);
+        assert_eq!(session.info.stats.average, 100);
+        assert_eq!(session.info.stats.measured_ms, 60_000);
+        let text = fs::read_to_string(path(&recorder.dir, START)).unwrap();
+        assert!(text.contains("\n1000 @rr 600,610\n"));
     }
 
     #[test]

@@ -264,6 +264,7 @@ function onApp(next) {
   $("version").textContent = app.version;
   showPulse();
   onOptions(app);
+  onExtras(app);
 }
 
 // Stream
@@ -294,6 +295,7 @@ addEventListener("DOMContentLoaded", async () => {
   await event.listen("heart", ({ payload }) => onHeart(payload));
   await event.listen("app", ({ payload }) => onApp(payload));
   await event.listen("search", ({ payload }) => onSearch(payload));
+  await event.listen("show", ({ payload }) => onChallenge(payload.challenge));
   await event.listen("server", ({ payload }) => onServer(payload));
   await event.listen("views", ({ payload }) => onViews(payload));
   const now = await invoke("snapshot");

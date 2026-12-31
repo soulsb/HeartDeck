@@ -5,14 +5,15 @@ mod hotkeys;
 mod overlay;
 mod tray;
 
-use std::{path::PathBuf, sync::Mutex};
+use std::{path::PathBuf, sync::Mutex, time::Duration};
 
 use app::App;
-use heartdeck_core::{logfile::LogFile, state::Status};
+use heartdeck_core::{games, gsi, logfile::LogFile, lol, state::Status};
 use serde::Serialize;
+use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 /// Argument of the start together with the system.
 const HIDDEN: &str = "--hidden";
@@ -58,6 +59,57 @@ fn forward<T>(
     });
 }
 
+/// Everything that happens without a message from the sensor: the clock of the challenge, the
+/// game that is running and what happens in it.
+fn follow_games(handle: &AppHandle, mut messages: mpsc::Receiver<Value>) {
+    let clock = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut second = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            second.tick().await;
+            clock.state::<App>().step();
+        }
+    });
+
+    // Going through all programs takes a few milliseconds and may wait for the system.
+    let watcher = handle.clone();
+    std::thread::spawn(move || {
+        let mut programs = games::Watcher::default();
+        loop {
+            let app = watcher.state::<App>();
+            let settings = app.settings();
+            if settings.record {
+                app.set_game(&watcher, programs.current(&settings.games));
+            }
+            std::thread::sleep(Duration::from_secs(5));
+        }
+    });
+
+    let valve = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut events = gsi::Events::default();
+        while let Some(message) = messages.recv().await {
+            let app = valve.state::<App>();
+            if let Some(marks) = events.feed(&message, &app.settings().events.key) {
+                app.mark(&marks);
+            }
+        }
+    });
+
+    let riot = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut events = lol::Events::default();
+        loop {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let app = riot.state::<App>();
+            if app.settings().events.lol && app.game().as_deref() == Some(games::LOL) {
+                let marks = events.poll().await;
+                app.mark(&marks);
+            }
+        }
+    });
+}
+
 fn main() {
     let builder = tauri::Builder::default()
         // Must be the first plugin: a second launch only brings the running window forward.
@@ -98,6 +150,20 @@ fn main() {
             app::share_look,
             app::set_max_hr,
             app::set_recording,
+            app::set_effects,
+            app::start_challenge,
+            app::stop_challenge,
+            app::forget_score,
+            app::set_vrchat,
+            app::set_discord,
+            app::set_twitch,
+            app::open_twitch,
+            app::add_game,
+            app::remove_game,
+            app::list_programs,
+            app::set_lol_events,
+            app::set_game_events,
+            app::save_picture,
             app::list_sessions,
             app::get_session,
             app::delete_session,
@@ -129,12 +195,16 @@ fn main() {
                 std::env::consts::OS,
                 std::env::consts::ARCH
             );
-            let state = App::new(&dir);
+            // Games send several messages a second, and an old one is worth nothing.
+            let (messages, incoming) = mpsc::channel(16);
+            let state = App::new(&dir, messages);
             let settings = state.settings();
             let heart = state.engine().subscribe();
             let search = state.engine().subscribe_search();
             let server = state.subscribe_server();
             let views = state.subscribe_views();
+            let show = state.director().subscribe();
+            let twitch = state.subscribe_twitch();
             tauri_app.manage(state);
 
             app::apply_appearance(handle, settings.appearance);
@@ -156,7 +226,9 @@ fn main() {
             forward(handle, "heart", heart, {
                 let last = Mutex::new(Status::Idle);
                 move |handle, state| {
-                    handle.state::<App>().record(state);
+                    let app = handle.state::<App>();
+                    app.record(state);
+                    app.step();
                     let mut last = last.lock().unwrap();
                     if *last != state.status {
                         log::info!("sensor: {:?}, was {last:?}", state.status);
@@ -166,6 +238,12 @@ fn main() {
             });
             forward(handle, "search", search, |_, _| {});
             forward(handle, "views", views, |_, _| {});
+            forward(handle, "show", show, |_, _| {});
+            forward(handle, "twitch", twitch, |handle, status| {
+                handle.state::<App>().after_twitch(handle, status)
+            });
+            handle.state::<App>().apply_links();
+            follow_games(handle, incoming);
             forward(handle, "server", server, |handle, status| {
                 handle.state::<App>().keep_port(handle, status)
             });
