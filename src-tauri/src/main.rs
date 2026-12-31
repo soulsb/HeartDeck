@@ -273,8 +273,12 @@ fn main() {
         })
         .on_window_event(|window, event| {
             let handle = window.app_handle();
-            if window.label() == big::LABEL && matches!(event, WindowEvent::Destroyed) {
-                big::closed(handle);
+            if window.label() == big::LABEL {
+                match event {
+                    WindowEvent::CloseRequested { .. } => big::closing(handle),
+                    WindowEvent::Destroyed => big::closed(handle),
+                    _ => {}
+                }
             }
             if window.label() != "main" {
                 return;

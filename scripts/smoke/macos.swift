@@ -218,6 +218,10 @@ run("/usr/bin/sips", ["-s", "format", "jpeg", "-Z", "1400", "/tmp/smoke-big.png"
 if let data = try? Data(contentsOf: URL(fileURLWithPath: "/tmp/smoke-big.jpg")) {
     print("big JPG: \(data.base64EncodedString())")
 }
+print("in front: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing")")
+for info in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]] {
+    print("window: \(info[kCGWindowOwnerName as String] ?? "?") \(info[kCGWindowLayer as String] ?? "?") \(info[kCGWindowBounds as String] ?? "?")")
+}
 for down in [true, false] {
     CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)?.post(tap: .cghidEventTap)
 }
