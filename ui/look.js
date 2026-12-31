@@ -3,7 +3,7 @@
 // "How it looks" block. There is one for the window above the game and one for OBS.
 
 let themes = [];
-const COLORS = ["#ff3b52", "#ff5fa2", "#ff9330", "#35d07f", "#37a7ff", "#b26bff"];
+const COLORS = ["#ff3b52", "#ff5fa2", "#ff9330", "#b6ff2e", "#35d07f", "#37a7ff", "#b26bff"];
 const EXAMPLE = { status: "connected", bpm: 78, zone: 1, percent: 42, battery: 80, device: "" };
 
 /** The part of the slider before the knob is colored, which browsers do not do by themselves. */

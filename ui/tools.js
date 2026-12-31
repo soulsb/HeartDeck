@@ -9,10 +9,12 @@ document.documentElement.classList.toggle("mac", MAC);
 // The choice is kept by the program; the copy here is what the page can read before the first draw.
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 function showTheme() {
+  document.documentElement.dataset.accent = localStorage.getItem("accent") || "green";
   document.documentElement.dataset.theme = localStorage.getItem("appearance") || (systemDark.matches ? "dark" : "light");
 }
-function useAppearance(appearance) {
+function useAppearance({ appearance, accent }) {
   localStorage.setItem("appearance", appearance ?? "");
+  localStorage.setItem("accent", accent);
   showTheme();
 }
 systemDark.addEventListener("change", showTheme);

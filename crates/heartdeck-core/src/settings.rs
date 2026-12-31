@@ -71,6 +71,7 @@ pub struct Settings {
     pub language: Option<Language>,
     /// `None` follows the system.
     pub appearance: Option<Appearance>,
+    pub accent: Accent,
     /// Closing the window leaves HeartDeck in the tray.
     pub close_to_tray: bool,
     /// The first-run guide was finished or skipped.
@@ -133,6 +134,17 @@ pub enum Language {
 pub enum Appearance {
     Light,
     Dark,
+}
+
+/// The main color of the settings window. The colors themselves are in `ui/main.css`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Accent {
+    /// The color of the logo.
+    Green,
+    Red,
+    Blue,
+    Orange,
 }
 
 /// Combinations like `Control+Alt+KeyH`. Empty means that there is none.
@@ -228,6 +240,7 @@ impl Default for Settings {
             links: Links::default(),
             language: None,
             appearance: None,
+            accent: Accent::Green,
             close_to_tray: true,
             onboarded: false,
             check_updates: true,

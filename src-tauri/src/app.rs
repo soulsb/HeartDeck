@@ -21,7 +21,7 @@ use heartdeck_core::{
     server::{Outputs, Server, ServerStatus},
     session::{self, Mark, Recorder, SessionDetails, SessionInfo},
     settings::{
-        Appearance, Corner, Device, DeviceKind, Hotkeys, Language, Settings, Source, Store,
+        Accent, Appearance, Corner, Device, DeviceKind, Hotkeys, Language, Settings, Source, Store,
         DEFAULT_SIZE, MAX_WIDTH, MIN_SIZE,
     },
     state::HrState,
@@ -122,6 +122,7 @@ pub struct Snapshot {
     language: Language,
     language_chosen: Option<Language>,
     appearance: Option<Appearance>,
+    accent: Accent,
     autostart: bool,
     close_to_tray: bool,
     onboarded: bool,
@@ -452,6 +453,7 @@ impl App {
             language: self.language(),
             language_chosen: settings.language,
             appearance: settings.appearance,
+            accent: settings.accent,
             autostart: self.autostart.load(Ordering::Relaxed),
             close_to_tray: settings.close_to_tray,
             onboarded: settings.onboarded,
@@ -937,6 +939,11 @@ pub fn apply_appearance(handle: &AppHandle, appearance: Option<Appearance>) {
 pub fn set_appearance(handle: AppHandle, app: State<'_, App>, appearance: Option<Appearance>) {
     apply_appearance(&handle, appearance);
     app.update(&handle, |s| s.appearance = appearance);
+}
+
+#[tauri::command]
+pub fn set_accent(handle: AppHandle, app: State<'_, App>, accent: Accent) {
+    app.update(&handle, |s| s.accent = accent);
 }
 
 #[tauri::command]

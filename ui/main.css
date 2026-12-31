@@ -9,15 +9,9 @@
   --hover: #dfdfe4;
   --text: #1d1d1f;
   --quiet: #66666c;
-  --accent: #d81f3a;
-  --on-accent: #fff;
-  --heart: #ff2d4b;
   --on: #30b350;
-  --zone-1: #f39aa4;
-  --zone-2: #ea6474;
-  --zone-3: #d13448;
-  --zone-4: #a01a30;
-  --zone-5: #6b0d20;
+  --danger: #d81f3a;
+  --on-danger: #fff;
 }
 /* Set by tools.js: the choice in the settings, or what the system has. */
 :root[data-theme="dark"] {
@@ -31,14 +25,38 @@
   --hover: #4a4a50;
   --text: #f5f5f7;
   --quiet: #a5a5ac;
-  --accent: #ff5266;
-  --on-accent: #1b0a0d;
-  --zone-1: #8f3344;
-  --zone-2: #b04355;
-  --zone-3: #d65866;
-  --zone-4: #f08a95;
-  --zone-5: #ffc4c9;
+  --danger: #ff5266;
+  --on-danger: #1b0a0d;
 }
+/* The color the user picked, also set by tools.js.
+   --brand: the color itself, for large and filled things, with --on-brand above it.
+   --accent: the same color for text and thin lines, so it has to be readable.
+   --heart and --heart-detail: the logo. */
+[data-accent] {
+  --heart: var(--brand);
+  --heart-detail: var(--on-brand);
+  --zone-1: color-mix(in srgb, var(--ramp) 42%, #fff);
+  --zone-2: color-mix(in srgb, var(--ramp) 70%, #fff);
+  --zone-3: var(--ramp);
+  --zone-4: color-mix(in srgb, var(--ramp) 70%, #000);
+  --zone-5: color-mix(in srgb, var(--ramp) 45%, #000);
+}
+[data-accent="green"] { --brand: #b6ff2e; --on-brand: #111216; --accent: #3f6b00; --ramp: #5f9a00; }
+[data-accent="red"] { --brand: #d81f3a; --on-brand: #fff; --accent: #d81f3a; --ramp: #d13448; }
+[data-accent="blue"] { --brand: #1f5bff; --on-brand: #fff; --accent: #1f5bff; --ramp: #1f5bff; }
+[data-accent="orange"] { --brand: #ff7a1f; --on-brand: #111216; --accent: #a84300; --ramp: #e06100; }
+/* Acid green is lost on white, so there the heart is dark and its buttons are green. */
+:root[data-accent="green"][data-theme="light"] { --heart: var(--on-brand); --heart-detail: var(--brand); }
+:root[data-theme="dark"] {
+  --zone-1: color-mix(in srgb, var(--ramp) 50%, #000);
+  --zone-2: color-mix(in srgb, var(--ramp) 72%, #000);
+  --zone-4: color-mix(in srgb, var(--ramp) 62%, #fff);
+  --zone-5: color-mix(in srgb, var(--ramp) 30%, #fff);
+}
+:root[data-theme="dark"][data-accent="green"] { --accent: #b6ff2e; --ramp: #86c814; }
+:root[data-theme="dark"][data-accent="red"] { --brand: #ff5266; --on-brand: #1b0a0d; --accent: #ff5266; --ramp: #d65866; }
+:root[data-theme="dark"][data-accent="blue"] { --brand: #2f6bff; --accent: #86a8ff; --ramp: #4c80ff; }
+:root[data-theme="dark"][data-accent="orange"] { --accent: #ff9142; --ramp: #ea741f; }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -81,10 +99,10 @@ ul, ol { list-style: none; }
 }
 #tabs svg { flex: none; width: 18px; height: 18px; color: var(--accent); }
 #tabs button:hover { background: var(--control); }
-#tabs button[aria-selected="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+#tabs button[aria-selected="true"] { background: var(--brand); color: var(--on-brand); font-weight: 600; }
 #tabs button[aria-selected="true"] svg { color: inherit; }
 #mini { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: none; font-size: 17px; font-variant-numeric: tabular-nums; }
-#mini svg { width: 16px; height: 16px; color: var(--heart); }
+#mini svg { width: 16px; height: 16px; color: var(--accent); }
 /* On macOS the page reaches under the window buttons. */
 .mac #sidebar { padding-top: 46px; }
 #titlebar { flex: none; height: 0; }
@@ -141,11 +159,11 @@ button {
 }
 button:hover { background: var(--hover); }
 button:active { opacity: 0.75; }
-button.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.primary { background: var(--brand); color: var(--on-brand); font-weight: 600; }
 button.primary:hover { filter: brightness(1.08); }
 button.link { background: none; color: var(--accent); }
 button.link:hover { text-decoration: underline; }
-button.sure { background: var(--accent); color: var(--on-accent); text-decoration: none; }
+button.sure { background: var(--danger); color: var(--on-danger); text-decoration: none; }
 small button.link { padding: 0; }
 button.item { background: none; border-radius: 0; text-align: left; }
 button.item:hover { background: var(--control); }
@@ -232,8 +250,8 @@ details li + li { margin-top: 8px; }
 /* Pulse */
 #hero { display: flex; flex-direction: column; align-items: center; padding: 20px 0 28px; text-align: center; }
 #hero-heart { --detail: var(--bg); width: 104px; height: 100px; margin-bottom: 14px; color: color-mix(in srgb, var(--quiet) 40%, var(--bg)); }
-.guided #hero-heart { --detail: #fff; color: var(--heart); }
-.live #hero-heart { --detail: #fff; color: var(--heart); animation: heart var(--beat, 1s) ease-out infinite; }
+.guided #hero-heart { --detail: var(--heart-detail); color: var(--heart); }
+.live #hero-heart { --detail: var(--heart-detail); color: var(--heart); animation: heart var(--beat, 1s) ease-out infinite; }
 @keyframes heart { 0%, 35%, 100% { transform: scale(1); } 12% { transform: scale(1.1); } }
 #reading strong { display: block; font-size: 104px; line-height: 1; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 #reading span { color: var(--quiet); font-size: 16px; }
@@ -275,7 +293,7 @@ details li + li { margin-top: 8px; }
 }
 .grounds { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 8px; }
 .grounds button { width: 20px; height: 20px; padding: 0; border-radius: 50%; box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.55), 0 0 0 2.5px rgb(0 0 0 / 0.35); }
-.grounds button[aria-pressed="true"] { box-shadow: 0 0 0 2.5px var(--heart), 0 0 0 3.5px rgb(0 0 0 / 0.35); }
+.grounds button[aria-pressed="true"] { box-shadow: 0 0 0 2.5px var(--brand), 0 0 0 3.5px rgb(0 0 0 / 0.35); }
 
 .themes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
 .themes button { min-width: 0; padding: 0; background: none; font-size: 12.5px; }
@@ -287,7 +305,8 @@ details li + li { margin-top: 8px; }
 
 .swatches { display: flex; gap: 8px; }
 .swatches button { width: 26px; height: 26px; padding: 0; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12); }
-.swatches [aria-pressed="true"] { outline: 2.5px solid var(--text); outline-offset: 2px; }
+#accents button { background: var(--brand); }
+.swatches :is([aria-pressed="true"], [aria-checked="true"]) { outline: 2.5px solid var(--text); outline-offset: 2px; }
 .swatches label { position: relative; width: 26px; height: 26px; border-radius: 50%; background: conic-gradient(#ff3b52, #ffb52e, #ffe04a, #35d07f, #37a7ff, #b26bff, #ff3b52); }
 .swatches label input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .swatches label:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 55%, transparent); }
@@ -295,7 +314,7 @@ details li + li { margin-top: 8px; }
 #screen { flex: none; position: relative; width: 176px; height: 104px; margin: 8px 10px 8px 0; border-radius: 10px; background: linear-gradient(160deg, #0c1016, #2a3547); }
 #screen button { position: absolute; width: 50px; height: 26px; padding: 0; border-radius: 6px; background: rgb(255 255 255 / 0.16); }
 #screen button:hover { background: rgb(255 255 255 / 0.34); }
-#screen button[aria-pressed="true"] { background: var(--heart); }
+#screen button[aria-pressed="true"] { background: var(--brand); }
 #screen [data-corner^="top"] { top: 9px; }
 #screen [data-corner^="bottom"] { bottom: 9px; }
 #screen [data-corner$="left"] { left: 9px; }
@@ -355,7 +374,7 @@ details li + li { margin-top: 8px; }
 #session-games { margin-top: 2px; color: var(--quiet); }
 #by-game { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 #by-game button { border-radius: 16px; }
-#by-game button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+#by-game button[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); font-weight: 600; }
 #game-tiles { margin-top: 0; }
 
 #picture .segments { width: fit-content; margin: 0 auto 14px; }
@@ -383,7 +402,7 @@ details li + li { margin-top: 8px; }
 #programs { max-height: 300px; overflow: auto; }
 #games:not(:empty) + .item { border-top: 1px solid var(--line); }
 #twitch-code { font-size: 16px; user-select: text; -webkit-user-select: text; }
-#hotkeys .problem { display: block; font-size: 12.5px; color: var(--accent); }
+#hotkeys .problem { display: block; font-size: 12.5px; color: var(--danger); }
 #hotkeys .problem:empty { display: none; }
 
 /* First start: the same pages, without anything that can wait. */
@@ -412,6 +431,6 @@ details li + li { margin-top: 8px; }
   input[type="range"] { width: 160px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .guided #hero-heart { --detail: #fff; color: var(--heart); }
-.live #hero-heart { animation: none; }
+  .guided #hero-heart { --detail: var(--heart-detail); color: var(--heart); }
+.live #hero-heart { --detail: var(--heart-detail); animation: none; }
 }

@@ -7,11 +7,10 @@
   </head>
   <body>
     <svg id="icons" hidden>
-      <symbol id="i-heart" viewBox="0 0 24 24"><path fill="currentColor" d="M12 21C5 15.200 2 12 2 7.900 2 4.900 4.300 3 6.900 3 9 3 10.900 4.200 12 6.100 13.100 4.200 15 3 17.100 3 19.700 3 22 4.900 22 7.900 22 12 19 15.200 12 21Z" /></symbol>
-      <symbol id="i-logo" viewBox="38 44 436 418">
-        <path d="M256 432.600 93.400 270A115 115 0 0 1 256 107.400 115 115 0 0 1 418.600 270Z" fill="currentColor" stroke="currentColor" stroke-width="22" stroke-linejoin="round" />
-        <g fill="none" stroke="var(--detail)" stroke-linecap="round" stroke-linejoin="round"><path d="M172 154v88M128 198h88" stroke-width="40" /><path d="M172 318h50l22-36 24 78 22-42h50" stroke-width="24" /></g>
-        <g fill="var(--detail)"><circle cx="340" cy="152" r="23" /><circle cx="340" cy="244" r="23" /><circle cx="294" cy="198" r="23" /><circle cx="386" cy="198" r="23" /></g>
+      <symbol id="i-heart" viewBox="46 78 420 382"><path d="M256 152 320 88H398L456 146V250L256 450 56 250V146L114 88H192Z" fill="currentColor" stroke="currentColor" stroke-width="10" stroke-linejoin="round" /></symbol>
+      <symbol id="i-logo" viewBox="46 78 420 382">
+        <path d="M256 152 320 88H398L456 146V250L256 450 56 250V146L114 88H192Z" fill="currentColor" stroke="currentColor" stroke-width="10" stroke-linejoin="round" />
+        <path d="M152 150h48v40h40v48h-40v40h-48v-40h-40v-48h40ZM340 145l31 31-31 31-31-31ZM340 221l31 31-31 31-31-31ZM302 183l31 31-31 31-31-31ZM378 183l31 31-31 31-31-31Z" fill="var(--detail)" />
       </symbol>
       <symbol id="i-strap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 10.500 6 9M22.500 10.500 18 9" /><rect x="6" y="6.500" width="12" height="9" rx="4" /></g><circle cx="12" cy="11" r="1.600" fill="currentColor" /></symbol>
       <symbol id="i-armband" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 2.500v5M16 2.500v5M8 16.500v5M16 16.500v5" /><rect x="5" y="7.500" width="14" height="9" rx="3" /><path d="M10 12h4" /></g></symbol>
@@ -275,6 +274,7 @@
                 <label><input type="radio" name="appearance" value="dark" /><span data-t="options.dark"></span></label>
               </div>
             </div>
+            <div class="item"><span class="label" data-t="options.accent"></span><div class="swatches" id="accents" role="radiogroup"></div></div>
             <label class="item"><span class="label" data-t="options.autostart"></span><input type="checkbox" class="switch" id="autostart" /></label>
             <label class="item"><span class="label"><span data-t="options.background"></span><small id="close-to-tray-text"></small></span><input type="checkbox" class="switch" id="close-to-tray" /></label>
             <label class="item"><span class="label"><span data-t="options.record"></span><small data-t="options.record_note"></small></span><input type="checkbox" class="switch" id="record" /></label>
