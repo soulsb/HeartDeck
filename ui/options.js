@@ -11,6 +11,14 @@ function setField(input, value) {
 }
 const maxBy = [...document.querySelectorAll("[name=max-by]")];
 const appearances = [...document.querySelectorAll("[name=appearance]")];
+const accents = ["green", "red", "blue", "orange"].map((accent) => {
+  const button = make("button", { ariaLabel: t(`options.accents.${accent}`) });
+  button.dataset.accent = accent;
+  button.setAttribute("role", "radio");
+  button.addEventListener("click", () => invoke("set_accent", { accent }));
+  return button;
+});
+$("accents").append(...accents);
 function onOptions(app) {
   const { max_hr, max_bpm, record } = app;
   for (const radio of maxBy) radio.checked = radio.value === max_hr.by;
@@ -22,7 +30,8 @@ function onOptions(app) {
   $("record").checked = record;
   $("language").value = app.language_chosen ?? "";
   for (const radio of appearances) radio.checked = radio.value === (app.appearance ?? "");
-  useAppearance(app.appearance);
+  for (const button of accents) button.ariaChecked = String(button.dataset.accent === app.accent);
+  useAppearance(app);
   $("autostart").checked = app.autostart;
   $("close-to-tray").checked = app.close_to_tray;
   $("check-updates").checked = app.check_updates;

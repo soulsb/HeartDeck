@@ -3,39 +3,20 @@
 // The picture with the result of a session, for posting. Drawn here, saved by the program.
 
 const PICTURE = { wide: [1920, 1080], tall: [1080, 1920] };
-const INK = "#141217";
-const RED = "#ff2d4b";
+const INK = "#111216";
 const FONT = `-apple-system, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif`;
 
 /** The logo is taken from the page, so there is only one drawing of it. */
-function drawLogo(context, x, y, size) {
+function drawLogo(context, x, y, size, brand, detail) {
   const symbol = $("i-logo");
   const [left, top, width] = symbol.getAttribute("viewBox").split(" ").map(Number);
   context.save();
   context.translate(x, y);
   context.scale(size / width, size / width);
   context.translate(-left, -top);
-  context.lineCap = context.lineJoin = "round";
-  for (const shape of symbol.querySelectorAll("path, circle")) {
-    const get = (name) => shape.closest(`[${name}]`)?.getAttribute(name) ?? "none";
-    const color = (value) => (value === "currentColor" ? RED : "#fff");
-    const path =
-      shape.localName === "path"
-        ? new Path2D(shape.getAttribute("d"))
-        : (() => {
-            const circle = new Path2D();
-            circle.arc(...["cx", "cy", "r"].map((name) => Number(shape.getAttribute(name))), 0, 7);
-            return circle;
-          })();
-    if (get("fill") !== "none") {
-      context.fillStyle = color(get("fill"));
-      context.fill(path);
-    }
-    if (get("stroke") !== "none") {
-      context.strokeStyle = color(get("stroke"));
-      context.lineWidth = Number(get("stroke-width"));
-      context.stroke(path);
-    }
+  for (const shape of symbol.querySelectorAll("path")) {
+    context.fillStyle = shape.getAttribute("fill") === "currentColor" ? brand : detail;
+    context.fill(new Path2D(shape.getAttribute("d")));
   }
   context.restore();
 }
@@ -46,6 +27,10 @@ function drawPicture(canvas, session, shape) {
   const tall = shape === "tall";
   const edge = 96;
   const context = canvas.getContext("2d");
+  const colors = getComputedStyle(document.documentElement);
+  const [brand, detail] = ["--brand", "--on-brand"].map((name) => colors.getPropertyValue(name).trim());
+  // The colors are written as #rrggbb, so the opacity can be added as two more digits.
+  const tint = (percent) => brand + Math.round(percent * 2.55).toString(16).padStart(2, "0");
   const text = (content, x, y, size, { color = "#fff", weight = 600, align = "left", room = Infinity } = {}) => {
     context.fillStyle = color;
     context.textAlign = align;
@@ -62,12 +47,12 @@ function drawPicture(canvas, session, shape) {
   context.fillStyle = INK;
   context.fillRect(0, 0, width, height);
   const glow = context.createRadialGradient(width * 0.85, 0, 0, width * 0.85, 0, width * 0.9);
-  glow.addColorStop(0, "rgb(255 45 75 / 0.34)");
-  glow.addColorStop(1, "rgb(255 45 75 / 0)");
+  glow.addColorStop(0, tint(34));
+  glow.addColorStop(1, tint(0));
   context.fillStyle = glow;
   context.fillRect(0, 0, width, height);
 
-  drawLogo(context, edge, 84, 92);
+  drawLogo(context, edge, 84, 92, brand, detail);
   text("HeartDeck", edge + 116, 148, 54, { weight: 800 });
   const { stats, games } = session;
   const date = startTime.format(session.id);
@@ -83,7 +68,7 @@ function drawPicture(canvas, session, shape) {
   const big = tall ? 380 : 280;
   const base = tall ? 800 : 480;
   const used = text(stats.max, edge - 10, base, big, { weight: 800 });
-  text(t("picture.peak"), edge + used + 16, base - big * 0.36, 60, { color: RED, weight: 750 });
+  text(t("picture.peak"), edge + used + 16, base - big * 0.36, 60, { color: brand, weight: 750 });
   text(t("bpm"), edge + used + 16, base - 6, 48, { color: QUIET });
   const facts = [
     [stats.average, t("stats.average")],
@@ -105,8 +90,8 @@ function drawPicture(canvas, session, shape) {
   const x = (ms) => area.left + (ms / span) * (area.right - area.left);
   const y = (bpm) => area.bottom - ((bpm - low) / (stats.max + 6 - low)) * (area.bottom - area.top);
   const fill = context.createLinearGradient(0, area.top, 0, area.bottom);
-  fill.addColorStop(0, "rgb(255 45 75 / 0.55)");
-  fill.addColorStop(1, "rgb(255 45 75 / 0.02)");
+  fill.addColorStop(0, tint(55));
+  fill.addColorStop(1, tint(2));
   context.lineCap = context.lineJoin = "round";
   let peak = [0, 0];
   for (const segment of session.segments) {
@@ -120,7 +105,7 @@ function drawPicture(canvas, session, shape) {
     shade.lineTo(x(segment[0][0]), area.bottom);
     context.fillStyle = fill;
     context.fill(shade);
-    context.strokeStyle = RED;
+    context.strokeStyle = brand;
     context.lineWidth = 7;
     context.stroke(line);
   }
@@ -128,7 +113,7 @@ function drawPicture(canvas, session, shape) {
   dot.arc(x(peak[0]), y(peak[1]), 16, 0, 7);
   context.fillStyle = "#fff";
   context.fill(dot);
-  context.strokeStyle = RED;
+  context.strokeStyle = brand;
   context.stroke(dot);
   text("0:00", area.left, area.bottom + 54, 34, { color: QUIET, weight: 500 });
   text(clock(stats.duration_ms), area.right, area.bottom + 54, 34, { color: QUIET, weight: 500, align: "right" });

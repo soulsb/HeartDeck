@@ -173,6 +173,7 @@ fn main() {
             app::set_hotkeys,
             app::set_language,
             app::set_appearance,
+            app::set_accent,
             app::set_close_to_tray,
             app::set_onboarded,
             app::set_autostart,
