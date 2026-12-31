@@ -292,17 +292,23 @@ $("look-shared").addEventListener("change", async (e) => {
 addEventListener("DOMContentLoaded", async () => {
   const saved = sessionStorage.getItem("tab");
   openTab(tabs.some((tab) => pageOf(tab) === saved) ? saved : "pulse");
-  await event.listen("heart", ({ payload }) => onHeart(payload));
-  await event.listen("app", ({ payload }) => onApp(payload));
-  await event.listen("search", ({ payload }) => onSearch(payload));
-  await event.listen("show", ({ payload }) => onChallenge(payload.challenge));
-  await event.listen("server", ({ payload }) => onServer(payload));
-  await event.listen("views", ({ payload }) => onViews(payload));
-  const now = await invoke("snapshot");
-  onApp(now);
-  onViews(now.views);
-  onHeart(now.heart);
-  onSearch(now.search);
-  onServer(now.server);
+  const listen = (name, action) => event.listen(name, ({ payload }) => action(payload), { target: "main" });
+  await listen("heart", onHeart);
+  await listen("app", onApp);
+  await listen("search", onSearch);
+  await listen("show", (show) => onChallenge(show.challenge));
+  await listen("server", onServer);
+  await listen("views", onViews);
+  const catchUp = async () => {
+    const now = await invoke("snapshot");
+    onApp(now);
+    onViews(now.views);
+    onHeart(now.heart);
+    onSearch(now.search);
+    onServer(now.server);
+  };
+  // The program sends nothing while the window is closed.
+  await listen("awake", (shown) => shown && catchUp());
+  await catchUp();
   await loadThemes();
 });

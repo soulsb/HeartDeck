@@ -58,6 +58,8 @@ pub struct App {
     views: watch::Sender<Views>,
     obs_view: watch::Sender<View>,
     editing: AtomicBool,
+    /// Whether the settings window is on the screen.
+    main_open: AtomicBool,
     autostart: AtomicBool,
     hotkey_errors: Mutex<Hotkeys>,
     exclusive_game: AtomicBool,
@@ -178,6 +180,7 @@ impl App {
             recorder: Mutex::new(recorder),
             server: Mutex::new(Server::default()),
             editing: AtomicBool::new(false),
+            main_open: AtomicBool::new(false),
             autostart: AtomicBool::new(false),
             hotkey_errors: Mutex::new(NO_HOTKEYS),
             exclusive_game: AtomicBool::new(false),
@@ -393,15 +396,37 @@ impl App {
     }
 
     pub fn update(&self, handle: &AppHandle, change: impl FnOnce(&mut Settings)) {
+        let shown = self.settings().overlay.visible;
         let saved = self.store.lock().unwrap().update(change);
+        let show = self.settings().overlay.visible;
+        if show != shown {
+            wake(handle, "overlay", show);
+        }
         if let Err(error) = saved {
             log::warn!("settings were not saved: {error}");
         }
         self.announce(handle);
     }
 
+    /// Sends a value to the windows that are on the screen. A hidden page has no use for it, and
+    /// WebKit on macOS keeps some memory for every message to a page that it does not draw.
+    pub fn send<T: Serialize + Clone>(&self, handle: &AppHandle, event: &str, value: T) {
+        if self.main_open.load(Ordering::Relaxed) {
+            let _ = handle.emit_to("main", event, value.clone());
+        }
+        if self.settings().overlay.visible {
+            let _ = handle.emit_to("overlay", event, value);
+        }
+    }
+
+    pub fn set_main_open(&self, handle: &AppHandle, open: bool) {
+        if self.main_open.swap(open, Ordering::Relaxed) != open {
+            wake(handle, "main", open);
+        }
+    }
+
     fn announce(&self, handle: &AppHandle) {
-        let _ = handle.emit("app", self.snapshot());
+        self.send(handle, "app", self.snapshot());
         tray::refresh(handle, self);
     }
 
@@ -509,6 +534,11 @@ impl App {
         overlay::place(handle, &next);
         self.update(handle, |s| s.overlay = next);
     }
+}
+
+/// Tells a page that its window was shown or hidden. A shown one asks for everything it has missed.
+fn wake(handle: &AppHandle, window: &str, shown: bool) {
+    let _ = handle.emit_to(window, "awake", shown);
 }
 
 /// Changes the value and tells whether it was different.

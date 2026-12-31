@@ -17,18 +17,18 @@ jobs:
           - os: macos-26-intel
             program: target/release/bundle/macos/HeartDeck.app/Contents/MacOS/heartdeck
             variant: overlay
-            minutes: 240
+            minutes: 150
           - os: macos-26-intel
             program: target/release/bundle/macos/HeartDeck.app/Contents/MacOS/heartdeck
             variant: hidden
-            minutes: 240
+            minutes: 150
           - os: macos-26-intel
             program: target/release/bundle/macos/HeartDeck.app/Contents/MacOS/heartdeck
-            variant: idle
-            minutes: 240
+            variant: open
+            minutes: 150
     name: measure-${{ matrix.os }}-${{ matrix.variant }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 300
+    timeout-minutes: 210
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

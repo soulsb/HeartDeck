@@ -127,6 +127,7 @@ pub fn refresh(handle: &AppHandle, app: &App) {
 pub fn show_main(handle: &AppHandle) {
     if let Some(window) = handle.get_webview_window("main") {
         let _ = window.show();
+        handle.state::<App>().set_main_open(handle, true);
         let _ = window.unminimize();
         let _ = window.set_focus();
     }

@@ -1,10 +1,10 @@
 """Measures memory and processor use of the installed app the way it runs during a game:
 the overlay is shown, the settings window is closed. The simulator stands in for the sensor.
 
-    python measure.py <program> [minutes] [overlay|hidden|idle]
+    python measure.py <program> [minutes] [overlay|hidden|idle|open]
 
-"hidden" is the same without the overlay, "idle" has no source: if memory grows, the difference
-between the three tells where. Needs psutil. The web views are separate processes, so they are
+"hidden" is the same without the overlay, "idle" has no source, "open" has the settings window
+open: if memory grows, the difference between them tells where. Needs psutil. The web views are separate processes, so they are
 counted too. On macOS they are not children of the app, but the system knows who is responsible.
 """
 
@@ -34,7 +34,7 @@ with open(os.path.join(config, "settings.json"), "w") as file:
 owner = os.environ.get("SUDO_USER")
 if owner:
     subprocess.run(["chown", "-R", owner, config], check=True)
-app = subprocess.Popen([program, "--hidden"], env={**os.environ, "HEARTDECK_CONFIG_DIR": config}, user=owner)
+app = subprocess.Popen([program, *([] if variant == "open" else ["--hidden"])], env={**os.environ, "HEARTDECK_CONFIG_DIR": config}, user=owner)
 time.sleep(60)  # the start itself is not interesting
 
 
