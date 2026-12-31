@@ -69,6 +69,17 @@ if platform.system() == "Darwin":
         everything = [(p.pid, p.name()) for p in psutil.process_iter() if "WebKit" in p.name()]
         app.terminate()
         sys.exit(f"expected two pages; the app is {app.pid}, all WebKit processes: {everything}")
+
+
+def pages():
+    """What the memory of the pages consists of. Two reports together show what has grown."""
+    for p in webkit():
+        if "WebContent" in p.name():
+            report = subprocess.run(["footprint", str(p.pid)], capture_output=True, text=True).stdout
+            print("\n".join(report.splitlines()[:25]), flush=True)
+
+
+pages()
 started, used, samples = time.time(), processor(), []
 while time.time() - started < minutes * 60:
     parts = memory()
@@ -81,4 +92,5 @@ elapsed = time.time() - started
 share = (processor() - used) / elapsed * 100
 print(f"RESULT memory: average {sum(samples) / len(samples):.0f} MB, first {samples[0]:.0f}, last {samples[-1]:.0f}, highest {max(samples):.0f}")
 print(f"RESULT processor: {share:.2f}% of one core, {share / psutil.cpu_count():.2f}% of the whole processor")
+pages()
 app.terminate()

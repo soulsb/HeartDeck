@@ -57,6 +57,9 @@ class Stage {
     this.beatTimer = null;
     this.traces = [];
     this.traceTimer = null;
+    this.numbers = {};
+    /** Animations of the theme's `data-beat` elements, played again on every beat. */
+    this.animations = new Map();
     new ResizeObserver(() => this.fit()).observe(host);
   }
 
@@ -98,6 +101,8 @@ class Stage {
     copySafely(new DOMParser().parseFromString(theme.html, "text/html").body, stage);
     this.stage = stage;
     this.root.replaceChildren(stage);
+    this.beating = [...stage.querySelectorAll("[data-beat]")];
+    this.animations.clear();
     this.traces = [...stage.querySelectorAll('canvas[data-bind="ecg"]')].map((canvas) => ({ canvas, points: [] }));
   }
 
@@ -118,13 +123,20 @@ class Stage {
       const value = values[node.dataset.bind];
       if (value !== undefined && node.textContent !== String(value)) node.textContent = value;
     }
+    // Comes every second and is mostly the same. Even an equal value makes the browser work.
     const { host } = this;
-    host.toggleAttribute("data-live", bpm !== null);
-    host.dataset.status = state?.status ?? "idle";
-    host.dataset.zone = state?.zone ?? "";
-    host.style.setProperty("--bpm", bpm ?? 0);
-    host.style.setProperty("--percent", bpm === null ? 0 : (state.percent ?? 0) / 100);
-    host.style.setProperty("--beat", bpm === null ? "0s" : `${60 / bpm}s`);
+    const live = bpm !== null;
+    if (host.hasAttribute("data-live") !== live) host.toggleAttribute("data-live", live);
+    const data = { status: state?.status ?? "idle", zone: String(state?.zone ?? "") };
+    for (const [name, value] of Object.entries(data)) if (host.dataset[name] !== value) host.dataset[name] = value;
+    const numbers = {
+      "--bpm": String(bpm ?? 0),
+      "--percent": String(live ? (state.percent ?? 0) / 100 : 0),
+      "--beat": live ? `${60 / bpm}s` : "0s",
+    };
+    for (const [name, value] of Object.entries(numbers)) {
+      if (this.numbers[name] !== value) host.style.setProperty(name, (this.numbers[name] = value));
+    }
     if (this.still) return;
     if (bpm !== null && this.beatTimer === null) this.beat();
     if (this.traces.length && this.traceTimer === null) this.trace();
@@ -139,12 +151,25 @@ class Stage {
     }
     this.lastBeat = performance.now();
     this.onBeat?.(bpm);
-    for (const node of this.stage.querySelectorAll("[data-beat]")) {
-      node.style.animation = "none";
-      void node.getBoundingClientRect();
-      node.style.animation = "";
-    }
+    for (const node of this.beating) this.replay(node);
     this.beatTimer = setTimeout(() => this.beat(), 60000 / bpm);
+  }
+
+  /** Restarts the CSS animations of an element, if possible without making new ones. */
+  replay(node) {
+    const known = this.animations.get(node);
+    if (known?.length && known.every((animation) => animation.playState !== "idle")) {
+      for (const animation of known) {
+        animation.currentTime = 0;
+        animation.play();
+      }
+      return;
+    }
+    // The first beat, or the theme has switched to another animation, for example in another zone.
+    node.style.animation = "none";
+    void node.getBoundingClientRect();
+    node.style.animation = "";
+    this.animations.set(node, node.getAnimations());
   }
 
   // 30 pictures a second are enough for a line and cheap next to a game.

@@ -123,8 +123,7 @@ function showPulse() {
 
   $("pulse").classList.toggle("live", live);
   $("reading").hidden = !live;
-  $("bpm").textContent = heart.bpm ?? "";
-  $("pulse").style.setProperty("--beat", live ? `${60 / heart.bpm}s` : "1s");
+  showRate();
   // While there is a heart rate, the only other thing worth saying is where it comes from.
   $("status").textContent = live
     ? demo ? t("demo") : ownName(source?.name ?? "")
@@ -161,6 +160,10 @@ function showPulse() {
   $("found").querySelector(".spinner").hidden = !search.active;
   $("search-stop").hidden = !search.active;
   updateDevice();
+}
+function showRate() {
+  $("bpm").textContent = heart.bpm ?? "";
+  $("pulse").style.setProperty("--beat", heart.bpm === null ? "1s" : `${60 / heart.bpm}s`);
   showMini();
 }
 function showMini() {
@@ -243,9 +246,13 @@ for (const button of corners) {
 }
 
 function onHeart(state) {
+  const before = heart;
   heart = state;
   previewHeart(state);
-  showPulse();
+  // Comes every second. Usually only the number is new, and often not even that.
+  const same = ["status", "device", "battery"].every((key) => before[key] === state[key]);
+  if (!same || (before.bpm === null) !== (state.bpm === null)) showPulse();
+  else if (before.bpm !== state.bpm) showRate();
 }
 function onSearch(next) {
   search = next;

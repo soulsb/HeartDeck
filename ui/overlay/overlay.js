@@ -85,11 +85,15 @@ async function inWindow() {
   let status = "idle";
   let rest = null;
   let restTimer = null;
+  let drawn = "";
   const refresh = () => {
+    const words = editing ? t("drag") : status !== "connected" ? t(`status.${status}`) : restTimer ? t("rest") : "";
+    if (drawn === `${editing} ${words}`) return;
+    drawn = `${editing} ${words}`;
     document.body.classList.toggle("editing", editing);
     document.getElementById("grip").hidden = !editing;
     document.getElementById("done").hidden = !editing;
-    caption.textContent = editing ? t("drag") : status !== "connected" ? t(`status.${status}`) : restTimer ? t("rest") : "";
+    caption.textContent = words;
   };
   const onHeart = (state) => {
     status = state.status;

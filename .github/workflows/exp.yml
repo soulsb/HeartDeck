@@ -1,0 +1,41 @@
+name: exp
+on:
+  push:
+    branches: [claude/project-thread-p9748z]
+    paths: [.github/workflows/exp.yml]
+permissions:
+  contents: read
+jobs:
+  exp:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: fixed
+            patch: "true"
+          - name: no-css-heart
+            patch: "sed -i '' 's/animation: heart var(--beat, 1s) ease-out infinite;//' ui/main.css"
+          - name: ignored-events
+            patch: "sed -i '' 's/^function onHeart(state) {/function onHeart(state) { if (heart.bpm !== null) return;/' ui/main.js"
+          - name: no-preview
+            patch: "sed -i '' 's/^  previewHeart(state);//' ui/main.js"
+    name: exp-${{ matrix.name }}
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install psutil
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          ${{ matrix.patch }}
+          git diff --stat
+      - run: npm ci
+      - run: npm run tauri build -- --bundles app
+      - run: sudo "$(which python)" scripts/measure.py target/release/bundle/macos/HeartDeck.app/Contents/MacOS/heartdeck 25 open
