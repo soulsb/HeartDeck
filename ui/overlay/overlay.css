@@ -1,10 +1,10 @@
 /* Shared by the window above the game and by the OBS page. The page itself is always
    transparent, the size comes from whoever shows it. */
-/* Rubik, cut down to Latin and Cyrillic; its license is in font-license.txt. */
+/* Exo 2, cut down to Latin and Cyrillic; its license is in font-license.txt. */
 @font-face {
   font-family: "HeartDeck";
   src: url("font.woff2") format("woff2");
-  font-weight: 300 900;
+  font-weight: 100 900;
 }
 
 * { box-sizing: border-box; }

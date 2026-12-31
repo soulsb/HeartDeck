@@ -3,5 +3,5 @@
   "name": { "ru": "Минимальная", "en": "Minimal" },
   "description": { "ru": "Только число", "en": "Just the number" },
   "author": "HeartDeck",
-  "box": [3, 1.15]
+  "box": [2.8, 1.15]
 }
