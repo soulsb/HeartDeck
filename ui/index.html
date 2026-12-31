@@ -17,6 +17,7 @@
       <symbol id="i-watch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="7" width="12" height="10" rx="3" /><path d="M8.500 7 9 3h6l.5 4M8.500 17l.5 4h6l.5-4M12 10v2.200l1.500 1" /></g></symbol>
       <symbol id="i-game" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2.500" /><path d="M9 21h6" /></g><rect x="6" y="7" width="6" height="4" rx="1.200" fill="currentColor" /></symbol>
       <symbol id="i-stream" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7.800 16.200a6 6 0 0 1 0-8.400M16.200 7.800a6 6 0 0 1 0 8.400M4.900 19.100a10 10 0 0 1 0-14.200M19.100 4.900a10 10 0 0 1 0 14.200" /></g><circle cx="12" cy="12" r="2.200" fill="currentColor" /></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 18H4.500A1.500 1.500 0 0 1 3 16.500v-11A1.500 1.500 0 0 1 4.500 4h14A1.500 1.500 0 0 1 20 5.500V7" /><rect x="14" y="10.500" width="7" height="10.500" rx="1.500" /></g></symbol>
       <symbol id="i-history" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 13h4l2.500-7 4.500 13 2.500-6H21" /></symbol>
       <symbol id="i-settings" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h7M17 8h3M4 16h3M13 16h7" /><circle cx="14" cy="8" r="2.600" /><circle cx="10" cy="16" r="2.600" /></g></symbol>
     </svg>
@@ -26,6 +27,7 @@
         <button role="tab" id="tab-pulse" aria-controls="pulse"><svg><use href="#i-heart" /></svg><span data-t="tab.pulse"></span></button>
         <button role="tab" id="tab-game" aria-controls="game"><svg><use href="#i-game" /></svg><span data-t="tab.game"></span></button>
         <button role="tab" id="tab-stream" aria-controls="stream"><svg><use href="#i-stream" /></svg><span data-t="tab.stream"></span></button>
+        <button role="tab" id="tab-big" aria-controls="big"><svg><use href="#i-phone" /></svg><span data-t="tab.big"></span></button>
         <button role="tab" id="tab-stats" aria-controls="stats"><svg><use href="#i-history" /></svg><span data-t="tab.stats"></span></button>
         <button role="tab" id="tab-options" aria-controls="options"><svg><use href="#i-settings" /></svg><span data-t="tab.options"></span></button>
       </div>
@@ -173,7 +175,7 @@
             <li><span class="label"><span data-t="obs.add"></span><small data-t="obs.add_note"></small></span></li>
             <li><span class="label"><span data-t="obs.paste"></span><small data-t="obs.paste_note"></small></span></li>
           </ol>
-          <p id="obs-status" class="note" role="status"></p>
+          <p id="obs-status" class="note status" role="status"></p>
           <div class="actions" id="obs-port-row" hidden><button id="obs-port" data-t="obs.port"></button></div>
 
           <div class="group extra">
@@ -203,6 +205,45 @@
               <label class="item"><span class="label"><span data-t="twitch.on"></span><small id="twitch-status" role="status"></small></span><input type="checkbox" class="switch" id="twitch-on" /></label>
               <div class="item" id="twitch-code-row"><span class="label"><span data-t="twitch.code"></span><small data-t="twitch.code_note"></small></span><kbd id="twitch-code"></kbd><button id="twitch-open" class="primary" data-t="twitch.open"></button></div>
             </div>
+          </div>
+        </section>
+
+        <section id="big" role="tabpanel" aria-labelledby="tab-big">
+          <div class="group">
+            <div class="item">
+              <span class="label"><span data-t="big.here"></span><small data-t="big.here_note"></small></span>
+              <button id="big-open" class="primary" data-t="big.open"></button>
+            </div>
+          </div>
+          <div class="group">
+            <label class="item">
+              <span class="label"><span data-t="big.phone"></span><small data-t="big.phone_note"></small></span>
+              <input type="checkbox" class="switch" id="phone-on" />
+            </label>
+            <div id="phone-code" hidden>
+              <h2 data-t="big.scan"></h2>
+              <svg id="phone-qr" role="img"><path /></svg>
+              <p id="phone-link"></p>
+              <p id="phone-allow"></p>
+              <div class="actions">
+                <button id="phone-copy"></button>
+                <button id="phone-other" data-t="big.other"></button>
+              </div>
+            </div>
+          </div>
+          <div id="phone-more" hidden>
+            <p id="phone-status" class="note status" role="status"></p>
+            <details class="group">
+              <summary data-t="big.help"></summary>
+              <ol>
+                <li data-t="big.help_wifi"></li>
+                <li data-t="big.help_other"></li>
+                <li data-t="big.help_vpn"></li>
+                <li id="phone-firewall"></li>
+              </ol>
+            </details>
+            <p class="note" data-t="big.private"></p>
+            <div class="actions"><button id="phone-renew" class="link"></button></div>
           </div>
         </section>
 
@@ -383,5 +424,6 @@
     <script src="picture.js"></script>
     <script src="stats.js"></script>
     <script src="extras.js"></script>
+    <script src="screen.js"></script>
   </body>
 </html>

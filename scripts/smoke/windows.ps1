@@ -154,6 +154,32 @@ $stream = New-Object System.IO.MemoryStream
 $screen.Save($stream, [System.Drawing.Imaging.ImageFormat]::Jpeg)
 Write-Host "settings JPG: $([Convert]::ToBase64String($stream.ToArray()))"
 
+# The big screen, opened by a second start, and the link for a phone by the address in the network.
+Stop-Process -Id $process.Id; $process.WaitForExit(); Wait 1
+'{"onboarded":true,"source":{"kind":"simulator","scenario":"rest"},"overlay":{"visible":false},"phone":{"on":true,"key":"smoketestkey"}}' |
+  Set-Content (Join-Path $config 'settings.json') -Encoding ascii
+$process = Start-Process $Exe -PassThru
+Wait 8
+$address = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).IPv4Address.IPAddress
+$page = Invoke-WebRequest "http://${address}:47820/smoketestkey/" -UseBasicParsing
+Check ($page.StatusCode -eq 200 -and $page.Content -match 'big.js') "the page for a phone opens at $address"
+$code = try { (Invoke-WebRequest "http://${address}:47820/api/heart" -UseBasicParsing).StatusCode } catch { [int]$_.Exception.Response.StatusCode }
+Check ($code -eq 404) "without the key there is nothing (got $code)"
+Start-Process $Exe -ArgumentList '--big' -Wait
+Wait 6
+$graphics = [System.Drawing.Graphics]::FromImage($screen)
+$graphics.CopyFromScreen(0, 0, 0, 0, $screen.Size)
+$corners = foreach ($x in 5, ($bounds.Width - 5)) { foreach ($y in 5, ($bounds.Height - 5)) { $screen.GetPixel($x, $y).Name } }
+Write-Host "corners $corners"
+Check (($corners | Sort-Object -Unique) -eq 'ff37a7ff') 'the color of the zone fills the whole screen'
+$stream = New-Object System.IO.MemoryStream
+$screen.Save($stream, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+Write-Host "big JPG: $([Convert]::ToBase64String($stream.ToArray()))"
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+Wait 2
+$graphics.CopyFromScreen(0, 0, 0, 0, $screen.Size)
+Check ($screen.GetPixel(5, 5).Name -ne 'ff37a7ff' -and -not $process.HasExited) 'Esc closes the big screen'
+
 # There is no Bluetooth here, but asking for it must not break anything.
 Stop-Process -Id $process.Id; $process.WaitForExit(); Wait 1
 '{"source":{"kind":"bluetooth","id":"none","name":"Smoke test"}}' |

@@ -10,6 +10,7 @@ pub mod gsi;
 pub mod hrs;
 pub mod logfile;
 pub mod lol;
+pub mod phone;
 pub mod server;
 pub mod session;
 pub mod settings;

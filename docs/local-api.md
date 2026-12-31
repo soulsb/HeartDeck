@@ -1,6 +1,6 @@
 # Local API
 
-HeartDeck shares the current heart rate with other programs on the same computer. No account or key is needed, and nothing is available from the network.
+HeartDeck shares the current heart rate with other programs on the same computer. No account or key is needed, and none of this is available from the network.
 
 The default address is `http://127.0.0.1:47800/`. If the port was taken on the first start, the next free one up to 47819 is used and kept; the exact link is shown in the app.
 
@@ -66,6 +66,10 @@ async def main():
 
 asyncio.run(main())
 ```
+
+## The screen for a phone
+
+*Big screen → On your phone* starts a second, separate server that the local network can reach, on the first free port from 47820 to 47839. It is off by default. It has one page and the feed for that page, both under a secret key: `http://192.168.1.20:47820/<key>/`. Everything else gets `404`, also `/api/heart` and `/ws` without the key. The feed has only the status, the heart rate, the zone, the percentage and the language, and may change at any time. The connection is not encrypted.
 
 ## Who can read it
 

@@ -26,7 +26,9 @@ Your hands are shaking in a 1v3, and nobody can see it. HeartDeck shows your hea
 | 📈 **After the match** | A chart of every session: where you were calm and where you were on fire. Separate for each game, with a picture ready to post |
 | 🎯 **Kills and deaths** | Marked on the chart in CS2, Dota 2 and League of Legends |
 | ⌚ **With your sensor** | Chest straps, armbands and watches with Bluetooth |
-| 🔒 **Only yours** | Your heart rate stays on your computer unless you turn on the VRChat avatar |
+| 📱 **On your phone** | A second screen next to your monitor: point the camera at a code, nothing to install |
+| 🏃 **At a workout** | Your heart rate and the color of its zone on the whole screen, seen from across the room |
+| 🔒 **Only yours** | Your heart rate stays on your computer unless you turn on the phone screen or the VRChat avatar |
 
 <table>
   <tr>
@@ -73,6 +75,16 @@ Choose *borderless* or *windowed* mode in the graphics settings of the game. In 
 </details>
 
 <details>
+<summary><b>How do I see my heart rate on my phone?</b></summary>
+
+Connect the phone to the same Wi-Fi as the computer. In HeartDeck open **Big screen**, turn on **On your phone** and point the camera at the code. If the system asks about network access, allow it.
+
+The link opens only your heart rate, and only in your local network. It has a secret key in it, so do not show the code on a stream. **New link** disconnects everybody who has the old one. The connection is not encrypted, so better leave this off in a Wi-Fi network that is not yours.
+
+On an iPhone you can get rid of the browser bars: **Share → Add to Home Screen**.
+</details>
+
+<details>
 <summary><b>My sensor is not found</b></summary>
 
 Put it on, because many sensors wake up only on the body. Disconnect it from your phone or watch: most sensors talk to one device at a time. On a watch, turn on heart rate broadcasting first. Sensors that only have ANT+ do not work yet.
@@ -87,7 +99,7 @@ Any with the standard Bluetooth Heart Rate Service should. None has been confirm
 <details>
 <summary><b>What goes to the internet?</b></summary>
 
-Only one question a day to GitHub: is there a new version? You can turn it off in the settings. HeartDeck has no server, and the page for OBS opens only on your computer.
+Only one question a day to GitHub: is there a new version? You can turn it off in the settings. HeartDeck has no server, and the page for OBS opens only on your computer. The big screen for a phone is off by default. While it is on, your heart rate can be opened by a link with a key inside your local network, and does not go to the internet.
 
 If you turn on "VRChat avatar", HeartDeck passes your heart rate to VRChat on the same computer, and VRChat shows it to other players. It is off by default.
 </details>
