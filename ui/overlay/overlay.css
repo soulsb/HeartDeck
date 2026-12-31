@@ -1,5 +1,12 @@
 /* Shared by the window above the game and by the OBS page. The page itself is always
    transparent, the size comes from whoever shows it. */
+/* Rubik, cut down to Latin and Cyrillic; its license is in font-license.txt. */
+@font-face {
+  font-family: "HeartDeck";
+  src: url("font.woff2") format("woff2");
+  font-weight: 300 900;
+}
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
@@ -17,7 +24,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  font-family: "Segoe UI", -apple-system, system-ui, sans-serif;
+  font-family: "HeartDeck", "Segoe UI", -apple-system, system-ui, sans-serif;
   color: #fff;
 }
 
@@ -107,7 +114,7 @@ body.alert #stage { animation: alert-stage 1s ease-out 4; }
   border-radius: 50%;
   background: #30b350;
   color: #fff;
-  font: 700 14px/24px "Segoe UI", system-ui, sans-serif;
+  font: 700 14px/24px "HeartDeck", "Segoe UI", system-ui, sans-serif;
   cursor: pointer;
 }
 body.editing {

@@ -4,7 +4,7 @@
 
 const PICTURE = { wide: [1920, 1080], tall: [1080, 1920] };
 const INK = "#111216";
-const FONT = `-apple-system, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif`;
+const FONT = `"HeartDeck", -apple-system, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif`;
 
 /** The logo is taken from the page, so there is only one drawing of it. */
 function drawLogo(context, x, y, size, brand, detail) {

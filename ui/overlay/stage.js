@@ -75,7 +75,7 @@ class Stage {
     style.setProperty("--color", look.color);
     style.setProperty("--text", look.text);
     style.setProperty("--outline", OUTLINE);
-    style.setProperty("--font", look.font ? `"${look.font.replace(/["\\]/g, "")}"` : "system-ui");
+    style.setProperty("--font", look.font ? `"${look.font.replace(/["\\]/g, "")}"` : `"HeartDeck"`);
     style.opacity = look.opacity;
     this.fit();
     this.show(this.state);
@@ -88,7 +88,7 @@ class Stage {
       :host { display: flex; align-items: center; justify-content: center; overflow: hidden; }
       .stage {
         flex: none; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums;
-        font-family: var(--font), "Segoe UI", -apple-system, system-ui, sans-serif;
+        font-family: var(--font), "HeartDeck", "Segoe UI", -apple-system, system-ui, sans-serif;
       }
       * { box-sizing: border-box; }
     `);

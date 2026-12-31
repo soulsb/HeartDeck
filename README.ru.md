@@ -106,4 +106,4 @@ HeartDeck бесплатный, и платной подписи у него н�
 
 [Сообщи об ошибке или поделись темой](https://github.com/soulsb/HeartDeck/issues/new/choose), сделай бота на [локальном API](docs/local-api.md) или [помоги с кодом](CONTRIBUTING.md). Если HeartDeck понравился, поставь ⭐, чтобы его нашли другие игроки.
 
-<sub>HeartDeck не медицинский прибор. Не принимай по нему решений о здоровье. [Лицензия MIT](LICENSE).</sub>
+<sub>HeartDeck не медицинский прибор. Не принимай по нему решений о здоровье. [Лицензия MIT](LICENSE), шрифт [Rubik](ui/overlay/font-license.txt).</sub>

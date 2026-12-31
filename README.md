@@ -106,4 +106,4 @@ It does not read the memory of games or change them. CS2 and Dota 2 send their e
 
 [Report a problem or share a theme](https://github.com/soulsb/HeartDeck/issues/new/choose), build a bot on the [local API](docs/local-api.md), or [help with the code](CONTRIBUTING.md). If you like HeartDeck, give it a ⭐ so that other players find it.
 
-<sub>HeartDeck is not a medical device. Do not use it to make decisions about your health. [MIT license](LICENSE).</sub>
+<sub>HeartDeck is not a medical device. Do not use it to make decisions about your health. [MIT license](LICENSE), the font is [Rubik](ui/overlay/font-license.txt).</sub>
