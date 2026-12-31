@@ -1,14 +1,13 @@
 name: build
 on:
   push:
-    # Tags are built by release.yml, which calls this file.
     branches: ["**"]
   workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: never
