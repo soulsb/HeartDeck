@@ -251,7 +251,7 @@ details li + li { margin-top: 8px; }
 #hero { display: flex; flex-direction: column; align-items: center; padding: 20px 0 28px; text-align: center; }
 #hero-heart { --detail: var(--bg); width: 104px; height: 100px; margin-bottom: 14px; color: color-mix(in srgb, var(--quiet) 40%, var(--bg)); }
 .guided #hero-heart { --detail: var(--heart-detail); color: var(--heart); }
-.live #hero-heart { --detail: var(--heart-detail); color: var(--heart); animation: heart var(--beat, 1s) ease-out infinite; }
+.live #hero-heart { --detail: var(--heart-detail); color: var(--heart); animation: heart 1s ease-out infinite; }
 @keyframes heart { 0%, 35%, 100% { transform: scale(1); } 12% { transform: scale(1.1); } }
 #reading strong { display: block; font-size: 104px; line-height: 1; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 #reading span { color: var(--quiet); font-size: 16px; }

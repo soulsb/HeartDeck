@@ -85,11 +85,15 @@ async function inWindow() {
   let status = "idle";
   let rest = null;
   let restTimer = null;
+  let drawn = "";
   const refresh = () => {
+    const words = editing ? t("drag") : status !== "connected" ? t(`status.${status}`) : restTimer ? t("rest") : "";
+    if (drawn === `${editing} ${words}`) return;
+    drawn = `${editing} ${words}`;
     document.body.classList.toggle("editing", editing);
     document.getElementById("grip").hidden = !editing;
     document.getElementById("done").hidden = !editing;
-    caption.textContent = editing ? t("drag") : status !== "connected" ? t(`status.${status}`) : restTimer ? t("rest") : "";
+    caption.textContent = words;
   };
   const onHeart = (state) => {
     status = state.status;
@@ -116,15 +120,21 @@ async function inWindow() {
     audible = app.overlay_visible;
     refresh();
   };
-  await event.listen("heart", ({ payload }) => onHeart(payload));
-  await event.listen("app", ({ payload }) => onApp(payload));
-  await event.listen("views", ({ payload }) => stage.setView(payload.overlay));
-  await event.listen("show", ({ payload }) => onEffects(payload));
-  const now = await core.invoke("snapshot");
-  stage.setView(now.views.overlay);
-  onHeart(now.heart);
-  onApp(now);
-  onEffects(now.show);
+  const listen = (name, action) => event.listen(name, ({ payload }) => action(payload), { target: "overlay" });
+  await listen("heart", onHeart);
+  await listen("app", onApp);
+  await listen("views", (views) => stage.setView(views.overlay));
+  await listen("show", onEffects);
+  const catchUp = async () => {
+    const now = await core.invoke("snapshot");
+    stage.setView(now.views.overlay);
+    // The program sends nothing to a hidden window, so the last pulse would beat there forever.
+    onHeart(now.overlay_visible ? now.heart : { ...now.heart, bpm: null });
+    onApp(now);
+    onEffects(now.show);
+  };
+  await listen("awake", catchUp);
+  await catchUp();
 
   // Not "click" and not "pointerdown": after a system drag the page has missed the release, and the
   // next press would only repair that.
