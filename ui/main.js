@@ -163,7 +163,8 @@ function showPulse() {
 }
 function showRate() {
   $("bpm").textContent = heart.bpm ?? "";
-  $("pulse").style.setProperty("--beat", heart.bpm === null ? "1s" : `${60 / heart.bpm}s`);
+  // Not through a CSS variable: WebKit on macOS keeps some memory for every change of one.
+  $("hero-heart").style.animationDuration = heart.bpm === null ? "" : `${60 / heart.bpm}s`;
   showMini();
 }
 function showMini() {

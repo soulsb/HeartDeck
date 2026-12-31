@@ -135,7 +135,8 @@ class Stage {
       "--beat": live ? `${60 / bpm}s` : "0s",
     };
     for (const [name, value] of Object.entries(numbers)) {
-      if (this.numbers[name] !== value) host.style.setProperty(name, (this.numbers[name] = value));
+      // WebKit on macOS keeps some memory for every change of a variable, so only those in use.
+      if (this.loaded.includes(name) && this.numbers[name] !== value) host.style.setProperty(name, (this.numbers[name] = value));
     }
     if (this.still) return;
     if (bpm !== null && this.beatTimer === null) this.beat();

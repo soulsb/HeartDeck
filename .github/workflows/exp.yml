@@ -12,4 +12,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: swiftc -O exp/main.swift -o /tmp/pages
-      - run: /tmp/pages 600
+      - run: /tmp/pages 420

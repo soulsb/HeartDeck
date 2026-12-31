@@ -14,20 +14,20 @@ body{margin:0;font:14px -apple-system;background:#f5f5f7}
 """
 let every = "setInterval(()=>{%},100)</script>"
 func ticking(_ body: String) -> String { page + every.replacingOccurrences(of: "%", with: body) }
+let set = "box.style.setProperty('--beat',60/v()+'s')"
 let modes: [(String, String, String?)] = [
   ("nothing", ticking("v()"), nil),
-  ("text", ticking("n.textContent=v()"), nil),
-  ("text-data", ticking("n.firstChild.data=v()"), nil),
-  ("text-plain-font", ticking("n.textContent=v()").replacingOccurrences(of: ";font-variant-numeric:tabular-nums", with: ""), nil),
-  ("text-hidden", ticking("h.textContent=v()"), nil),
-  ("var", ticking("box.style.setProperty('--beat',60/v()+'s')"), nil),
-  ("var-animated", ticking("a.className='a';box.style.setProperty('--beat',60/v()+'s')"), nil),
-  ("color", ticking("n.style.color=`rgb(${v()},0,0)`"), nil),
-  ("transform", ticking("n.style.transform=`translate(${v()}px)`"), nil),
-  ("own-layer", ticking("n.textContent=v()").replacingOccurrences(of: "#n{", with: "#n{display:inline-block;will-change:transform;"), nil),
-  ("canvas", ticking("window.c??=(()=>{const c=document.createElement('canvas');c.width=200;c.height=90;box.append(c);return c.getContext('2d')})();c.font='700 80px -apple-system';c.clearRect(0,0,200,90);c.fillText(v(),0,80)"), nil),
-  ("eval", page + "</script>", "v()"),
-  ("eval-text", page + "</script>", "n.textContent=v()"),
+  ("var", ticking(set), nil),
+  ("duration", ticking("a.className='a';a.style.animationDuration=60/v()+'s'"), nil),
+  ("left", ticking("a.className='a';a.style.position='relative';a.style.left=v()+'%'"), nil),
+  ("var-registered", ticking("window.r??=(CSS.registerProperty({name:'--beat',syntax:'<time>',inherits:true,initialValue:'1s'}),1);\(set)"), nil),
+  ("var-registered-own", ticking("window.r??=(CSS.registerProperty({name:'--beat',syntax:'<time>',inherits:false,initialValue:'1s'}),1);a.style.setProperty('--beat',60/v()+'s')"), nil),
+  ("var-rounded", ticking("box.style.setProperty('--beat',(v()/100).toFixed(1)+'s')"), nil),
+  ("var-sheet", ticking("window.s??=(()=>{const s=new CSSStyleSheet();s.replaceSync('#box{}');document.adoptedStyleSheets=[s];return s})();s.cssRules[0].style.setProperty('--beat',60/v()+'s')"), nil),
+  ("var-leaf", ticking("a.style.setProperty('--beat',60/v()+'s')"), nil),
+  ("replay", ticking("a.className='a';a.style.animation='k .08s';window.q??=a.getAnimations();for(const x of q){x.currentTime=0;x.play()}"), nil),
+  ("restart", ticking("a.className='a';a.style.animation='none';a.getBoundingClientRect();a.style.animation='k .08s'"), nil),
+  ("text-duration", ticking("a.className='a';n.textContent=v();a.style.animationDuration=60/v()+'s'"), nil),
 ]
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
