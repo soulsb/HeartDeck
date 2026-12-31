@@ -92,6 +92,22 @@ impl Look {
 pub struct Looks {
     pub overlay: Look,
     pub obs: Look,
+    /// OBS looks like the overlay. `None` in files of older versions, which had no such choice.
+    pub shared: Option<bool>,
+}
+
+impl Looks {
+    pub fn shared(&self) -> bool {
+        self.shared.unwrap_or(self.overlay == self.obs)
+    }
+
+    /// Splitting starts from the current look, so nothing jumps on the stream.
+    pub fn share(&mut self, on: bool) {
+        if !on && self.shared() {
+            self.obs = self.overlay.clone();
+        }
+        self.shared = Some(on);
+    }
 }
 
 #[derive(Deserialize)]
@@ -127,6 +143,8 @@ pub struct ThemeInfo {
     pub custom: bool,
     /// Why a theme from the user's folder cannot be used.
     pub error: Option<String>,
+    /// What to draw in the list. For a broken theme this is the default one.
+    pub theme: Theme,
 }
 
 /// A theme together with its settings: all that is needed to draw it.
@@ -176,6 +194,7 @@ impl Themes {
                         author: String::new(),
                         custom: true,
                         error: Some(error),
+                        theme: self.load(DEFAULT),
                     },
                 },
             )
@@ -214,7 +233,11 @@ impl Themes {
         };
         Views {
             overlay: view(&looks.overlay),
-            obs: view(&looks.obs),
+            obs: view(if looks.shared() {
+                &looks.overlay
+            } else {
+                &looks.obs
+            }),
         }
     }
 
@@ -271,22 +294,22 @@ fn parse(id: &str, [json, html, css]: [String; 3]) -> Result<(ThemeInfo, Theme),
     if !(0.5..=100.0).contains(&width) || !(0.5..=100.0).contains(&height) {
         return Err("theme.json: box must be two numbers from 0.5 to 100".into());
     }
-    Ok((
-        ThemeInfo {
-            id: id.into(),
-            name: manifest.name,
-            description: manifest.description,
-            author: manifest.author,
-            custom: false,
-            error: None,
-        },
-        Theme {
-            id: id.into(),
-            size: manifest.size,
-            html,
-            css,
-        },
-    ))
+    let theme = Theme {
+        id: id.into(),
+        size: manifest.size,
+        html,
+        css,
+    };
+    let info = ThemeInfo {
+        id: id.into(),
+        name: manifest.name,
+        description: manifest.description,
+        author: manifest.author,
+        custom: false,
+        error: None,
+        theme: theme.clone(),
+    };
+    Ok((info, theme))
 }
 
 #[cfg(test)]
@@ -355,6 +378,26 @@ mod tests {
         fs::rename(themes.dir().join("my-theme"), dir.path().join("outside")).unwrap();
         assert_eq!(themes.load("../outside").id, "heart");
         assert_eq!(themes.load("").id, "heart");
+    }
+
+    #[test]
+    fn obs_follows_the_overlay_until_it_gets_its_own_look() {
+        let (_dir, themes) = bench();
+        let neon = Look {
+            theme: "neon".into(),
+            ..Look::default()
+        };
+        let mut looks = Looks::default();
+        looks.share(true);
+        looks.overlay = neon.clone();
+        assert_eq!(themes.views(&looks).obs.theme.id, "neon");
+        looks.share(false);
+        looks.overlay = Look::default();
+        assert_eq!(themes.views(&looks).obs.theme.id, "neon");
+
+        // Looks that were different before this choice existed stay different.
+        let old: Looks = serde_json::from_str(r#"{"obs":{"theme":"ecg"}}"#).unwrap();
+        assert_eq!(themes.views(&old).obs.theme.id, "ecg");
     }
 
     #[test]

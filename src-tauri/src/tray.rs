@@ -74,7 +74,10 @@ pub fn create(handle: &AppHandle) -> tauri::Result<()> {
                 }
             }
         });
-    if let Some(image) = handle.default_window_icon() {
+    if cfg!(target_os = "macos") {
+        // One color, which the system turns white or black to suit the menu bar.
+        icon = icon.icon_templated(tauri::include_image!("icons/menubar.png"));
+    } else if let Some(image) = handle.default_window_icon() {
         icon = icon.icon(image.clone());
     }
     icon.build(handle)?;

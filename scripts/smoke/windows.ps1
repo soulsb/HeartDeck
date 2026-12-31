@@ -30,7 +30,7 @@ $config = Join-Path $env:TEMP 'heartdeck-smoke'
 Remove-Item $config -Recurse -Force -ErrorAction SilentlyContinue
 New-Item $config -ItemType Directory | Out-Null
 @'
-{"source":{"kind":"simulator","scenario":"rest"},
+{"onboarded":true,"source":{"kind":"simulator","scenario":"rest"},
  "overlay":{"visible":true,"position":[200,200],"size":[300,120]}}
 '@ | Set-Content (Join-Path $config 'settings.json') -Encoding ascii
 $env:HEARTDECK_CONFIG_DIR = $config
@@ -123,6 +123,17 @@ Write-Host ($saved | ConvertTo-Json -Compress)
 Check (("" + $saved.position) -eq '240 300') 'the hotkey starts the edit mode, the overlay is dragged and remembered'
 Check ([int]$saved.size[0] -eq 360 -and [int]$saved.size[1] -eq 150) 'the overlay is resized by its corner'
 
+function Click([int]$x, [int]$y) {
+  [Native]::SetCursorPos($x, $y) | Out-Null; Wait 0.3
+  [Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Wait 0.1
+  [Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Wait 1
+}
+Hotkey
+Click 584 316
+$script:clicks = 0
+Click 420 375
+Check ($script:clicks -gt 0) 'the green button ends the edit mode'
+
 $heart = Invoke-RestMethod 'http://127.0.0.1:47800/api/heart'
 Write-Host ($heart | ConvertTo-Json -Compress)
 Check ($heart.bpm -gt 0) 'the local link gives the heart rate'
@@ -135,6 +146,12 @@ Check (-not [Native]::IsWindowVisible($main) -and -not $process.HasExited) 'clos
 Start-Process $Exe -Wait
 Wait 2
 Check ([Native]::IsWindowVisible($main)) 'a second start opens the settings window again'
+$bounds = $game.Bounds
+$screen = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+[System.Drawing.Graphics]::FromImage($screen).CopyFromScreen(0, 0, 0, 0, $screen.Size)
+$stream = New-Object System.IO.MemoryStream
+$screen.Save($stream, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+Write-Host "settings JPG: $([Convert]::ToBase64String($stream.ToArray()))"
 
 # There is no Bluetooth here, but asking for it must not break anything.
 Stop-Process -Id $process.Id; $process.WaitForExit(); Wait 1

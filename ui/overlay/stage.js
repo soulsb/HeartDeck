@@ -44,8 +44,10 @@ function heartbeat(phase) {
 }
 
 class Stage {
-  constructor(host) {
+  /** `still` is for small pictures of a theme: they do not move. */
+  constructor(host, { still = false } = {}) {
     this.host = host;
+    this.still = still;
     this.root = host.attachShadow({ mode: "open" });
     this.state = null;
     this.size = [3, 1.2];
@@ -102,6 +104,7 @@ class Stage {
     const [width, height] = this.size;
     const { clientWidth, clientHeight } = this.host;
     this.stage.style.fontSize = `${Math.min(clientWidth / width, clientHeight / height) * this.look.scale}px`;
+    if (this.still) this.trace();
   }
 
   show(state) {
@@ -120,6 +123,7 @@ class Stage {
     host.style.setProperty("--bpm", bpm ?? 0);
     host.style.setProperty("--percent", bpm === null ? 0 : (state.percent ?? 0) / 100);
     host.style.setProperty("--beat", bpm === null ? "0s" : `${60 / bpm}s`);
+    if (this.still) return;
     if (bpm !== null && this.beatTimer === null) this.beat();
     if (this.traces.length && this.traceTimer === null) this.trace();
   }
@@ -150,10 +154,11 @@ class Stage {
     const live = Boolean(this.state?.bpm);
     const now = performance.now();
     const samples = [];
-    this.sampled = Math.max(this.sampled ?? 0, now - SECONDS * 1000);
+    // A still picture is drawn whole every time.
+    this.sampled = this.still ? now - SECONDS * 1000 : Math.max(this.sampled ?? 0, now - SECONDS * 1000);
     for (; this.sampled < now; this.sampled += STEP) {
-      const phase = ((this.sampled - (this.lastBeat ?? 0)) * (this.state?.bpm ?? 0)) / 60000;
-      samples.push(live && phase >= 0 ? heartbeat(Math.min(1, phase)) : 0);
+      const phase = ((this.sampled - (this.lastBeat ?? (this.still ? now - 1e4 : 0))) * (this.state?.bpm ?? 0)) / 60000;
+      samples.push(live && phase >= 0 ? heartbeat(this.still ? phase % 1 : Math.min(1, phase)) : 0);
     }
     let moving = live;
     for (const { canvas, points } of this.traces) {
@@ -176,6 +181,6 @@ class Stage {
       context.stroke();
     }
     // A flat line does not have to be drawn again.
-    this.traceTimer = moving && this.traces.length ? setTimeout(() => this.trace(), 1000 / RATE) : null;
+    this.traceTimer = moving && !this.still && this.traces.length ? setTimeout(() => this.trace(), 1000 / RATE) : null;
   }
 }

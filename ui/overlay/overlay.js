@@ -39,6 +39,7 @@ async function inWindow() {
   const refresh = () => {
     document.body.classList.toggle("editing", editing);
     document.getElementById("grip").hidden = !editing;
+    document.getElementById("done").hidden = !editing;
     caption.textContent = editing ? t("drag") : status === "connected" ? "" : t(`status.${status}`);
   };
   const onHeart = (state) => {
@@ -59,9 +60,14 @@ async function inWindow() {
   onHeart(now.heart);
   onApp(now);
 
+  // Not "click" and not "pointerdown": after a system drag the page has missed the release, and the
+  // next press would only repair that.
+  document.getElementById("done").addEventListener("mousedown", () => core.invoke("edit_overlay", { editing: false }));
+
   const mac = navigator.platform.startsWith("Mac");
   document.body.addEventListener("pointerdown", (e) => {
     if (!editing || e.button !== 0) return;
+    if (e.target.id === "done") return;
     const corner = e.target.id === "grip";
     // On macOS the program follows the pointer itself, see `follow_pointer`.
     if (mac) core.invoke("grab_overlay", { corner });

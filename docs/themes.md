@@ -9,11 +9,11 @@ my-theme/
   theme.css    how it looks
 ```
 
-1. In HeartDeck open **In-game overlay** or **OBS** and press **Create your own theme**. A working template appears in the themes folder and opens.
+1. In HeartDeck open **In game → More settings** and press **Create** next to **Your own styles**. A working template appears in the themes folder and opens.
 2. Edit the files in any text editor.
-3. Press **Refresh themes**. The preview, the overlay and OBS show the new version at once.
+3. Press **Refresh**. The preview, the overlay and OBS show the new version at once.
 
-To install somebody's theme, put its folder into the themes folder (the **Themes folder** button) and press **Refresh themes**. If a theme cannot be read, the list marks it with ⚠ and says why, and the default theme is shown instead.
+To install somebody's theme, put its folder into the themes folder (the **Folder** button) and press **Refresh**. If a theme cannot be read, the list marks it with ⚠ and says why, and the default theme is shown instead.
 
 The built-in themes in [`themes/`](../themes) use the same format, so they are good examples.
 

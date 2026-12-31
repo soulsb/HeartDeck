@@ -51,6 +51,20 @@ body.offline #stage { visibility: hidden; }
 #caption:empty { display: none; }
 
 /* Edit mode. */
+#done {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #30b350;
+  color: #fff;
+  font: 700 14px/24px "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+}
 body.editing {
   background: rgb(20 22 28 / 0.72);
   outline: 2px dashed #ff3b52;

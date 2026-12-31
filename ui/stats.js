@@ -1,6 +1,6 @@
 "use strict";
 
-// The "Statistics" tab: history of sessions, one of them in detail.
+// The "History" page: history of sessions, one of them in detail.
 
 const stats = { list: [], chosen: null, timer: null };
 const SVG = "http://www.w3.org/2000/svg";
@@ -50,28 +50,31 @@ async function refreshStats() {
 
 let shownSessions = "";
 function listSessions() {
-  const key = JSON.stringify([stats.list, stats.chosen]);
+  const key = JSON.stringify([stats.list, stats.chosen, app?.devices]);
   if (key === shownSessions) return;
   shownSessions = key;
   $("sessions").replaceChildren(
     ...stats.list.map((session) => {
-      const { min, average, max, duration_ms } = session.stats;
+      const { average, duration_ms } = session.stats;
       const button = make(
         "button",
         { ariaPressed: String(session.id === stats.chosen) },
-        make("strong", { textContent: startTime.format(session.id) }),
-        make("span", {
-          textContent: [
-            session.live ? t("stats.live") : duration(duration_ms),
-            `${min} / ${average} / ${max}`,
-            session.device,
-          ].filter(Boolean).join(" · "),
-        }),
+        make(
+          "span",
+          { className: "label" },
+          startTime.format(session.id),
+          make("small", {
+            textContent: [session.live ? t("stats.live") : duration(duration_ms), session.device && ownName(session.device)]
+              .filter(Boolean)
+              .join(" · "),
+          }),
+        ),
+        make("b", {}, `${average} `, make("small", { textContent: t("bpm") })),
       );
       button.addEventListener("click", () => {
         stats.chosen = session.id;
         refreshStats();
-        $("stats").scrollIntoView({ block: "start" });
+        $("content").scrollTop = 0;
       });
       return make("li", {}, button);
     }),
@@ -98,8 +101,8 @@ function showSession(session) {
       return make(
         "li",
         {},
-        make("span", { textContent: `${i + 1}. ${t(`zone.${i + 1}`)}` }),
-        make("span", { className: "quiet", textContent: range }),
+        make("span", { textContent: t(`zone.${i + 1}`) }),
+        make("span", { className: "range", textContent: range }),
         make("span", { className: "track" }, bar),
         make("span", { className: "value", textContent: ms ? duration(ms) : "–" }),
       );
@@ -217,31 +220,11 @@ function drawChart({ segments, borders, stats: { min, average, max, duration_ms 
 
 new ResizeObserver(() => shown && !$("session").hidden && drawChart(shown)).observe($("chart"));
 
-/** The first press asks, the second one within a few seconds does it. */
-function twice(button, key, action) {
-  let timer = null;
-  const reset = () => {
-    timer = clearTimeout(timer) ?? null;
-    button.textContent = t(key);
-    button.classList.remove("sure");
-  };
-  button.addEventListener("click", async () => {
-    if (timer === null) {
-      button.textContent = t(`${key}_sure`);
-      button.classList.add("sure");
-      timer = setTimeout(reset, 4000);
-      return;
-    }
-    reset();
-    await action();
-    refreshStats();
-  });
-  reset();
-}
 const note = (text) => ($("stats-note").textContent = text);
 const failed = (error) => note(`${t("stats.failed")} ${error}`);
-twice($("session-delete"), "stats.delete", () => invoke("delete_session", { id: stats.chosen }).catch(failed));
-twice($("sessions-delete"), "stats.delete_all", () => invoke("delete_sessions").catch(failed));
+const deleting = (command) => () => invoke(command, { id: stats.chosen }).catch(failed).then(refreshStats);
+twice($("session-delete"), "stats.delete", deleting("delete_session"));
+twice($("sessions-delete"), "stats.delete_all", deleting("delete_sessions"));
 $("session-export").addEventListener("click", async () => {
   note("");
   try {

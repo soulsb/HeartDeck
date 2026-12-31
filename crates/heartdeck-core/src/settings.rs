@@ -23,10 +23,35 @@ pub enum Source {
     },
 }
 
+/// A sensor of the user.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Device {
+    pub id: String,
+    /// What the sensor calls itself.
+    pub name: String,
+    /// What the user calls it; empty means the name above.
+    #[serde(default)]
+    pub alias: String,
+    /// `None` until the user picks one; the interface then guesses from the name.
+    #[serde(default)]
+    pub kind: Option<DeviceKind>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceKind {
+    Strap,
+    Armband,
+    Watch,
+    Other,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub source: Option<Source>,
+    /// Sensors that were used at least once, in the order they were added.
+    pub devices: Vec<Device>,
     pub overlay: Overlay,
     /// Port of the OBS page. Chosen once and then kept, because the link is saved in OBS.
     pub port: Option<u16>,
@@ -71,10 +96,45 @@ impl Default for Hotkeys {
     }
 }
 
+impl Settings {
+    /// Adds the chosen sensor to the list. What the user wrote about a known one stays.
+    fn remember_source(&mut self) {
+        let Some(Source::Bluetooth { id, name }) = &self.source else {
+            return;
+        };
+        match self.devices.iter_mut().find(|d| d.id == *id) {
+            Some(known) => known.name.clone_from(name),
+            None => self.devices.push(Device {
+                id: id.clone(),
+                name: name.clone(),
+                alias: String::new(),
+                kind: None,
+            }),
+        }
+    }
+
+    /// Changes what the user calls the sensor and what it is.
+    pub fn describe_device(&mut self, id: &str, alias: &str, kind: Option<DeviceKind>) {
+        if let Some(device) = self.devices.iter_mut().find(|d| d.id == id) {
+            device.alias = alias.trim().chars().take(40).collect();
+            device.kind = kind;
+        }
+    }
+
+    /// Also stops using the sensor if it is the current one.
+    pub fn forget_device(&mut self, id: &str) {
+        self.devices.retain(|d| d.id != id);
+        if matches!(&self.source, Some(Source::Bluetooth { id: used, .. }) if used == id) {
+            self.source = None;
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
             source: None,
+            devices: Vec::new(),
             overlay: Overlay::default(),
             port: None,
             looks: Looks::default(),
@@ -89,24 +149,38 @@ impl Default for Settings {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Corner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Overlay {
     pub visible: bool,
     /// Top left corner in physical pixels. `None` until the user moves the window.
     pub position: Option<(i32, i32)>,
+    /// The corner it was sent to. `None` if it was moved by hand.
+    pub corner: Option<Corner>,
     /// Size in logical pixels.
     pub size: (f64, f64),
 }
 
 pub const DEFAULT_SIZE: (f64, f64) = (220.0, 88.0);
 pub const MIN_SIZE: (f64, f64) = (100.0, 40.0);
+/// The slider ends here. By hand the window can be made larger.
+pub const MAX_WIDTH: f64 = 600.0;
 
 impl Default for Overlay {
     fn default() -> Self {
         Self {
             visible: true,
             position: None,
+            corner: None,
             size: DEFAULT_SIZE,
         }
     }
@@ -121,7 +195,7 @@ impl Store {
     /// A missing file gives the defaults. An unreadable one is kept aside, not overwritten.
     pub fn open(dir: &Path) -> Self {
         let path = dir.join("settings.json");
-        let settings = match fs::read(&path) {
+        let mut settings = match fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
                 log::warn!("settings.json is damaged, using defaults: {error}");
                 let _ = fs::rename(&path, path.with_extension("damaged.json"));
@@ -129,6 +203,8 @@ impl Store {
             }),
             Err(_) => Settings::default(),
         };
+        // Older versions knew only the current sensor.
+        settings.remember_source();
         Self { path, settings }
     }
 
@@ -140,6 +216,7 @@ impl Store {
     pub fn update(&mut self, change: impl FnOnce(&mut Settings)) -> io::Result<()> {
         let mut next = self.settings.clone();
         change(&mut next);
+        next.remember_source();
         if next == self.settings {
             return Ok(());
         }
@@ -194,5 +271,38 @@ mod tests {
         let store = Store::open(dir.path());
         assert!(!store.get().overlay.visible);
         assert_eq!(store.get().overlay.size, DEFAULT_SIZE);
+    }
+
+    #[test]
+    fn sensors_are_remembered_with_their_names() {
+        let dir = tempfile::tempdir().unwrap();
+        // A file of an older version, with a sensor but without the list.
+        fs::write(
+            dir.path().join("settings.json"),
+            r#"{"source":{"kind":"bluetooth","id":"a","name":"Belt 1"}}"#,
+        )
+        .unwrap();
+        let mut store = Store::open(dir.path());
+        store
+            .update(|s| s.describe_device("a", "  My belt ", Some(DeviceKind::Strap)))
+            .unwrap();
+        let use_sensor = |id: &str| {
+            Some(Source::Bluetooth {
+                id: id.into(),
+                name: format!("Sensor {id}"),
+            })
+        };
+        store.update(|s| s.source = use_sensor("b")).unwrap();
+        store.update(|s| s.source = use_sensor("a")).unwrap();
+        let store = Store::open(dir.path());
+        let mut settings = store.get().clone();
+        assert_eq!(settings.devices.len(), 2);
+        assert_eq!(settings.devices[0].alias, "My belt");
+        assert_eq!(settings.devices[0].name, "Sensor a");
+
+        settings.forget_device("b");
+        assert!(settings.source.is_some());
+        settings.forget_device("a");
+        assert_eq!((settings.source, settings.devices.len()), (None, 0));
     }
 }
