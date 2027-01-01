@@ -128,7 +128,7 @@ pub struct Outputs {
     pub heart: watch::Receiver<HrState>,
     pub view: watch::Receiver<View>,
     pub show: watch::Receiver<Show>,
-    /// Messages of games, see [`crate::gsi`].
+    /// Messages of games, see [`crate::gsi`] and [`crate::geometry_dash`].
     pub games: mpsc::Sender<Value>,
 }
 
@@ -180,6 +180,7 @@ fn router(feed: Feed) -> Router {
         )
         .route("/api/heart", get(current))
         .route("/gsi", post(game))
+        .route("/geometry-dash", post(game))
         .route("/ws", get(stream))
         .layer(middleware::from_fn(guard))
         .with_state(feed)

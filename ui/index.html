@@ -263,6 +263,7 @@
               <div><dt data-t="stats.time"></dt><dd id="stat-time"></dd></div>
             </dl>
             <div class="group padded"><div id="chart" tabindex="0"></div><p id="legend"></p></div>
+            <div id="levels"></div>
             <h3 data-t="stats.zones"></h3>
             <ul id="zones" class="group padded"></ul>
             <div class="actions">
@@ -343,12 +344,14 @@
             <ul id="games"></ul>
             <button class="item add" id="games-add"><span class="label" data-t="games.add"></span></button>
             <ul id="programs" hidden></ul>
+            <label class="item"><span class="label"><span data-t="games.roblox"></span><small data-t="games.roblox_note"></small></span><input type="checkbox" class="switch" id="events-roblox" /></label>
           </div>
           <h3 data-t="events.title"></h3>
           <div class="group">
             <label class="item" id="events-cs2-row"><span class="label">Counter-Strike 2<small id="events-cs2-note" role="status" data-t="events.file"></small></span><input type="checkbox" class="switch" id="events-cs2" /></label>
             <label class="item"><span class="label">Dota 2<small id="events-dota-note" role="status" data-t="events.file"></small></span><input type="checkbox" class="switch" id="events-dota" /></label>
             <label class="item"><span class="label">League of Legends</span><input type="checkbox" class="switch" id="events-lol" /></label>
+            <label class="item"><span class="label">Geometry Dash<small><span id="events-geometry_dash-note" role="status"></span> <button class="link" data-link="geometry_dash" data-t="events.mod_get"></button></small></span><input type="checkbox" class="switch" id="events-geometry_dash" /></label>
           </div>
           <p id="events-steam" class="note" data-t="events.dota" hidden></p>
           <h3 data-t="links.title"></h3>

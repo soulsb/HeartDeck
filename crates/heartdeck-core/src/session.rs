@@ -17,7 +17,9 @@
 //! ```text
 //! 2010 @game Counter-Strike 2     the game that is played from now on, nothing if none
 //! 2010 @rr 833,840                milliseconds between beats
-//! 5300 @kill                      also @death, @round and @tilt
+//! 5300 @kill                      also @death, @round, @tilt and @complete
+//! 6000 @try 12 128 Stereo Madness  attempt (0 in practice), number and name of a level
+//! 7000 @at 43                      percent of the level reached by now
 //! ```
 
 use std::{
@@ -61,13 +63,36 @@ pub enum Mark {
     Round,
     /// The user was angry.
     Tilt,
+    /// A level is done.
+    Complete,
 }
 
-const MARKS: [(&str, Mark); 4] = [
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepKind {
+    Start,
+    Move,
+    Death,
+    Complete,
+}
+
+/// Something that happened in a level that is passed from 0 to 100 percent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    pub kind: StepKind,
+    /// Number and name.
+    pub level: String,
+    /// Zero in practice, which says nothing about the level as a whole.
+    pub attempt: u32,
+    pub percent: Option<u8>,
+}
+
+const MARKS: [(&str, Mark); 5] = [
     ("@kill", Mark::Kill),
     ("@death", Mark::Death),
     ("@round", Mark::Round),
     ("@tilt", Mark::Tilt),
+    ("@complete", Mark::Complete),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -81,6 +106,8 @@ struct Running {
     file: File,
     device: Option<String>,
     last: Sample,
+    /// The attempt that was written last.
+    attempt: String,
     /// Time of the last real heart rate.
     pulse: u64,
     synced: u64,
@@ -153,6 +180,27 @@ impl Recorder {
             .find(|(_, m)| *m == mark)
             .map(|(name, _)| *name);
         self.note(now, name.unwrap_or_default())
+    }
+
+    /// Writes down the way through a level. Every step says where it is, so a session may start in
+    /// the middle of an attempt.
+    pub fn step(&mut self, step: &Step, now: u64) -> io::Result<()> {
+        let Some(running) = &mut self.running else {
+            return Ok(());
+        };
+        let attempt = format!("@try {} {}", step.attempt, step.level);
+        if running.attempt != attempt {
+            running.attempt.clone_from(&attempt);
+            self.note(now, &attempt)?;
+        }
+        if let (1.., Some(percent)) = (step.attempt, step.percent) {
+            self.note(now, &format!("@at {percent}"))?;
+        }
+        match step.kind {
+            StepKind::Start | StepKind::Move => Ok(()),
+            StepKind::Death => self.mark(Mark::Death, now),
+            StepKind::Complete => self.mark(Mark::Complete, now),
+        }
     }
 
     fn note(&mut self, now: u64, text: &str) -> io::Result<()> {
@@ -290,6 +338,7 @@ fn create(dir: &Path, state: &HrState, game: Option<&str>) -> io::Result<Running
         file,
         device: state.device.clone(),
         last: Sample { at: 0, bpm: None },
+        attempt: String::new(),
         pulse: 0,
         synced: 0,
     })
@@ -337,7 +386,31 @@ pub struct SessionDetails {
     pub marks: Vec<(u64, Mark)>,
     /// From when to when which game was played.
     pub plays: Vec<(u64, u64, String)>,
+    /// Those with the most attempts first.
+    pub levels: Vec<Level>,
 }
+
+/// All attempts at one level, practice left out.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Level {
+    pub name: String,
+    pub attempts: u32,
+    /// The farthest percent, if the level has percents.
+    pub best: Option<u8>,
+    pub completed: bool,
+    pub parts: Vec<Part>,
+}
+
+/// A piece of a level, [`PART`] percent long.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Part {
+    pub from: u8,
+    /// Average over all attempts that came here.
+    pub bpm: u16,
+    pub deaths: u32,
+}
+
+pub const PART: u8 = 5;
 
 /// One file as it was read.
 struct Record {
@@ -345,6 +418,7 @@ struct Record {
     samples: Vec<Sample>,
     marks: Vec<(u64, Mark)>,
     plays: Vec<(u64, u64, String)>,
+    levels: Vec<Level>,
 }
 
 /// Reads saved sessions. Does not hold the recorder, so slow disks do not delay the recording.
@@ -370,6 +444,7 @@ impl History {
             samples,
             marks,
             plays,
+            levels,
         } = self.read(id, max_hr)?;
         let lowest = |zone| (0..=max_hr).find(|&bpm| zones::zone(bpm, max_hr) == zone);
         Ok(SessionDetails {
@@ -378,6 +453,7 @@ impl History {
             info,
             marks,
             plays,
+            levels,
         })
     }
 
@@ -430,12 +506,20 @@ impl History {
         let mut lines = whole.lines();
         let header: Header = serde_json::from_str(lines.next().unwrap_or_default())?;
         let (mut samples, mut marks, mut switches) = (Vec::new(), Vec::new(), Vec::new());
+        let mut levels = Levels::default();
         for (at, text) in lines.filter_map(|line| line.split_once(' ')) {
             let Ok(at) = at.parse() else { continue };
             if let Some(name) = text.strip_prefix("@game") {
                 switches.push((at, name.trim()));
+            } else if let Some(attempt) = text.strip_prefix("@try ") {
+                levels.attempt(attempt);
+            } else if let Some(percent) = text.strip_prefix("@at ") {
+                let fresh = |s: &&Sample| s.at <= at && at - s.at <= HOLD_MS;
+                let bpm = samples.last().filter(fresh).and_then(|s: &Sample| s.bpm);
+                levels.reach(percent, bpm);
             } else if let Some((_, mark)) = MARKS.iter().find(|(name, _)| *name == text) {
                 marks.push((at, *mark));
+                levels.mark(*mark);
             } else if let Some(bpm) = parse_bpm(text) {
                 samples.push(Sample { at, bpm });
             }
@@ -463,6 +547,7 @@ impl History {
             samples,
             marks,
             plays,
+            levels: levels.done(),
         })
     }
 }
@@ -472,6 +557,108 @@ fn parse_bpm(text: &str) -> Option<Option<u16>> {
     match text {
         "-" => Some(None),
         bpm => bpm.parse().ok().map(Some),
+    }
+}
+
+/// Puts the attempts at every level together.
+#[derive(Default)]
+struct Levels {
+    found: Vec<Tries>,
+    /// The level of the current attempt. `None` in practice.
+    now: Option<usize>,
+}
+
+struct Tries {
+    /// Number and name.
+    level: String,
+    attempts: u32,
+    /// The percent reached last in this attempt.
+    at: Option<u8>,
+    best: Option<u8>,
+    completed: bool,
+    /// Sum and number of heart rates, and deaths.
+    parts: [(u32, u32, u32); (100 / PART) as usize],
+}
+
+fn part(percent: u8) -> usize {
+    usize::from(percent.min(99) / PART)
+}
+
+impl Levels {
+    fn attempt(&mut self, text: &str) {
+        self.now = None;
+        let Some((attempt, level)) = text.split_once(' ') else {
+            return;
+        };
+        if attempt == "0" {
+            return;
+        }
+        let known = self.found.iter().position(|tries| tries.level == level);
+        let index = known.unwrap_or_else(|| {
+            self.found.push(Tries {
+                level: level.into(),
+                attempts: 0,
+                at: None,
+                best: None,
+                completed: false,
+                parts: Default::default(),
+            });
+            self.found.len() - 1
+        });
+        self.found[index].attempts += 1;
+        self.found[index].at = None;
+        self.now = Some(index);
+    }
+
+    fn reach(&mut self, percent: &str, bpm: Option<u16>) {
+        let (Some(index), Ok(percent)) = (self.now, percent.parse::<u8>()) else {
+            return;
+        };
+        let tries = &mut self.found[index];
+        tries.at = Some(percent);
+        tries.best = tries.best.max(tries.at);
+        if let Some(bpm) = bpm {
+            let (sum, count, _) = &mut tries.parts[part(percent)];
+            *sum += u32::from(bpm);
+            *count += 1;
+        }
+    }
+
+    fn mark(&mut self, mark: Mark) {
+        let Some(index) = self.now else { return };
+        let tries = &mut self.found[index];
+        match (mark, tries.at) {
+            (Mark::Complete, _) => tries.completed = true,
+            (Mark::Death, Some(percent)) => tries.parts[part(percent)].2 += 1,
+            _ => {}
+        }
+    }
+
+    fn done(self) -> Vec<Level> {
+        let mut levels: Vec<_> = self
+            .found
+            .into_iter()
+            .map(|tries| Level {
+                name: tries
+                    .level
+                    .split_once(' ')
+                    .map_or(String::new(), |(_, name)| name.into()),
+                attempts: tries.attempts,
+                best: tries.best,
+                completed: tries.completed,
+                parts: (0u8..)
+                    .zip(tries.parts)
+                    .filter(|(_, (_, count, _))| *count > 0)
+                    .map(|(i, (sum, count, deaths))| Part {
+                        from: i * PART,
+                        bpm: ((sum + count / 2) / count) as u16,
+                        deaths,
+                    })
+                    .collect(),
+            })
+            .collect();
+        levels.sort_by_key(|level| std::cmp::Reverse(level.attempts));
+        levels
     }
 }
 
@@ -783,6 +970,68 @@ mod tests {
         assert_eq!(session.info.stats.measured_ms, 60_000);
         let text = fs::read_to_string(path(&recorder.dir, START)).unwrap();
         assert!(text.contains("\n1000 @rr 600,610\n"));
+    }
+
+    #[test]
+    fn the_way_through_a_level() {
+        let (_dir, mut recorder) = recorder();
+        let step = |recorder: &mut Recorder, second: u64, kind, level: &str, attempt, percent| {
+            let step = Step {
+                kind,
+                level: level.into(),
+                attempt,
+                percent,
+            };
+            recorder.step(&step, START + second * 1000 + 500).unwrap();
+        };
+        use StepKind::*;
+        let (hard, easy) = ("7 Hard One", "0 ");
+        // Without a session there is nothing to write to.
+        step(&mut recorder, 0, Start, hard, 1, Some(0));
+        play(&mut recorder, 0, 10, 100);
+        // The session started in the middle of an attempt.
+        step(&mut recorder, 9, Move, hard, 1, Some(12));
+        play(&mut recorder, 10, 20, 140);
+        step(&mut recorder, 19, Death, hard, 1, Some(14));
+        step(&mut recorder, 19, Start, hard, 2, Some(0));
+        play(&mut recorder, 20, 30, 150);
+        step(&mut recorder, 29, Move, hard, 2, Some(97));
+        step(&mut recorder, 29, Complete, hard, 2, Some(100));
+        // Practice is on the chart, but not in the numbers of the level.
+        step(&mut recorder, 29, Start, hard, 0, Some(0));
+        step(&mut recorder, 29, Death, hard, 0, Some(60));
+        // A platformer level without a name.
+        step(&mut recorder, 29, Start, easy, 1, None);
+        step(&mut recorder, 29, Death, easy, 1, None);
+        play(&mut recorder, 30, 60, 90);
+        recorder.finish();
+        let session = only(&recorder);
+        let kinds: Vec<_> = session.marks.iter().map(|(_, mark)| *mark).collect();
+        assert_eq!(
+            kinds,
+            [Mark::Death, Mark::Complete, Mark::Death, Mark::Death]
+        );
+        let part = |from, bpm, deaths| Part { from, bpm, deaths };
+        assert_eq!(
+            session.levels,
+            [
+                Level {
+                    name: "Hard One".into(),
+                    attempts: 2,
+                    best: Some(100),
+                    completed: true,
+                    parts: vec![part(0, 140, 0), part(10, 120, 1), part(95, 150, 0)],
+                },
+                Level {
+                    name: String::new(),
+                    attempts: 1,
+                    best: None,
+                    completed: false,
+                    parts: vec![],
+                },
+            ]
+        );
+        assert_eq!(session.info.stats.measured_ms, 60_000);
     }
 
     #[test]

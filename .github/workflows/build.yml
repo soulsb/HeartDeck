@@ -43,6 +43,42 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
+  # The mod for Geometry Dash, one file for both systems. The actions of Geode have no versions.
+  mod:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-26-intel]
+    name: mod-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - id: mod
+        uses: geode-sdk/build-geode-mod@dce36b35e1c3d9d8af92347760b12eba3caf4004
+        with:
+          path: mods/geometry-dash
+          sdk: v6.1.0
+          combine: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: geode-part-${{ matrix.os }}
+          path: ${{ steps.mod.outputs.build-output }}
+          if-no-files-found: error
+  mod-package:
+    needs: mod
+    name: mod-package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - id: mod
+        uses: geode-sdk/build-geode-mod/combine@dce36b35e1c3d9d8af92347760b12eba3caf4004
+      - uses: actions/upload-artifact@v7
+        with:
+          name: heartdeck-geometry-dash
+          path: ${{ steps.mod.outputs.build-output }}
+          if-no-files-found: error
+
   build:
     strategy:
       fail-fast: false

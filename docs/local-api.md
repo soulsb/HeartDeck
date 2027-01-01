@@ -9,6 +9,7 @@ The default address is `http://127.0.0.1:47800/`. If the port was taken on the f
 | `/` | Transparent page for an OBS Browser source |
 | `/ws` | WebSocket: the current state right after connecting, then every change |
 | `/gsi` | Takes events from CS2 and Dota 2, with a key that only their files have |
+| `/geometry-dash` | Takes events from the mod for Geometry Dash, with a key, see below |
 | `/api/heart` | The current state as one JSON object |
 
 ## Message
@@ -66,6 +67,18 @@ async def main():
 
 asyncio.run(main())
 ```
+
+## Events from Geometry Dash
+
+The [mod](../mods/geometry-dash) reads the port and the key from `geometry-dash.json` in the settings folder of HeartDeck and sends `POST /geometry-dash`:
+
+```json
+{ "geometry_dash": { "key": "…", "events": [
+  { "event": "death", "id": 128, "name": "Example", "attempt": 12, "percent": 43.5 }
+] } }
+```
+
+`event` is `start`, `move` (about once a second), `death` or `complete`. `attempt` is 0 in practice, `percent` is `null` in platformer levels. The answer is `200` also when the key is wrong, and the events are then ignored.
 
 ## The screen for a phone
 
