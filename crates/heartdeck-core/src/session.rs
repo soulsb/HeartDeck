@@ -169,6 +169,10 @@ impl Recorder {
         }
         // A line of the file must stay one line.
         self.game = game.map(|name| name.replace(['\n', '\r'], " "));
+        // A game that is started again writes its level again.
+        if let Some(running) = &mut self.running {
+            running.attempt.clear();
+        }
         let line = game_line(self.game.as_deref());
         self.note(now, &line)
     }
@@ -388,6 +392,19 @@ pub struct SessionDetails {
     pub plays: Vec<(u64, u64, String)>,
     /// Those with the most attempts first.
     pub levels: Vec<Level>,
+    /// Where the game is at the end of the recording.
+    pub playing: Option<Playing>,
+}
+
+/// The level that is played now.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Playing {
+    pub name: String,
+    /// Its place in the list of levels. `None` if it was only practiced so far.
+    pub level: Option<usize>,
+    pub practice: bool,
+    /// Percent of the current attempt.
+    pub percent: Option<u8>,
 }
 
 /// All attempts at one level, practice left out.
@@ -398,6 +415,7 @@ pub struct Level {
     /// The farthest percent, if the level has percents.
     pub best: Option<u8>,
     pub completed: bool,
+    pub deaths: u32,
     pub parts: Vec<Part>,
 }
 
@@ -419,6 +437,7 @@ struct Record {
     marks: Vec<(u64, Mark)>,
     plays: Vec<(u64, u64, String)>,
     levels: Vec<Level>,
+    playing: Option<Playing>,
 }
 
 /// Reads saved sessions. Does not hold the recorder, so slow disks do not delay the recording.
@@ -445,6 +464,7 @@ impl History {
             marks,
             plays,
             levels,
+            playing,
         } = self.read(id, max_hr)?;
         let lowest = |zone| (0..=max_hr).find(|&bpm| zones::zone(bpm, max_hr) == zone);
         Ok(SessionDetails {
@@ -454,7 +474,13 @@ impl History {
             marks,
             plays,
             levels,
+            playing,
         })
+    }
+
+    /// The session that is being recorded now.
+    pub fn live(&self, max_hr: u16, points: u64) -> Option<SessionDetails> {
+        self.details(self.live?, max_hr, points).ok()
     }
 
     /// The whole session as a table for Excel and similar programs.
@@ -510,7 +536,11 @@ impl History {
         for (at, text) in lines.filter_map(|line| line.split_once(' ')) {
             let Ok(at) = at.parse() else { continue };
             if let Some(name) = text.strip_prefix("@game") {
-                switches.push((at, name.trim()));
+                let name = name.trim();
+                if switches.last().is_some_and(|(_, last)| *last != name) {
+                    levels.leave();
+                }
+                switches.push((at, name));
             } else if let Some(attempt) = text.strip_prefix("@try ") {
                 levels.attempt(attempt);
             } else if let Some(percent) = text.strip_prefix("@at ") {
@@ -542,12 +572,14 @@ impl History {
             stats,
             games: games(&samples, &plays, max_hr),
         };
+        let (levels, playing) = levels.done();
         Ok(Record {
             info,
             samples,
             marks,
             plays,
-            levels: levels.done(),
+            levels,
+            playing,
         })
     }
 }
@@ -566,6 +598,8 @@ struct Levels {
     found: Vec<Tries>,
     /// The level of the current attempt. `None` in practice.
     now: Option<usize>,
+    /// Number and name of the level on the screen, and whether it is practice.
+    open: Option<(String, bool)>,
 }
 
 struct Tries {
@@ -576,6 +610,7 @@ struct Tries {
     at: Option<u8>,
     best: Option<u8>,
     completed: bool,
+    deaths: u32,
     /// Sum and number of heart rates, and deaths.
     parts: [(u32, u32, u32); (100 / PART) as usize],
 }
@@ -590,6 +625,7 @@ impl Levels {
         let Some((attempt, level)) = text.split_once(' ') else {
             return;
         };
+        self.open = Some((level.into(), attempt == "0"));
         if attempt == "0" {
             return;
         }
@@ -601,6 +637,7 @@ impl Levels {
                 at: None,
                 best: None,
                 completed: false,
+                deaths: 0,
                 parts: Default::default(),
             });
             self.found.len() - 1
@@ -627,25 +664,44 @@ impl Levels {
     fn mark(&mut self, mark: Mark) {
         let Some(index) = self.now else { return };
         let tries = &mut self.found[index];
-        match (mark, tries.at) {
-            (Mark::Complete, _) => tries.completed = true,
-            (Mark::Death, Some(percent)) => tries.parts[part(percent)].2 += 1,
+        match mark {
+            Mark::Complete => tries.completed = true,
+            Mark::Death => {
+                tries.deaths += 1;
+                if let Some(percent) = tries.at {
+                    tries.parts[part(percent)].2 += 1;
+                }
+            }
             _ => {}
         }
     }
 
-    fn done(self) -> Vec<Level> {
-        let mut levels: Vec<_> = self
+    /// Another game is played from now on.
+    fn leave(&mut self) {
+        self.now = None;
+        self.open = None;
+    }
+
+    fn done(mut self) -> (Vec<Level>, Option<Playing>) {
+        let name = |level: &str| level.split_once(' ').map_or("", |(_, name)| name).into();
+        let percent = self.now.and_then(|index| self.found[index].at);
+        self.found
+            .sort_by_key(|tries| std::cmp::Reverse(tries.attempts));
+        let playing = self.open.map(|(level, practice)| Playing {
+            name: name(&level),
+            level: self.found.iter().position(|tries| tries.level == level),
+            practice,
+            percent,
+        });
+        let levels = self
             .found
             .into_iter()
             .map(|tries| Level {
-                name: tries
-                    .level
-                    .split_once(' ')
-                    .map_or(String::new(), |(_, name)| name.into()),
+                name: name(&tries.level),
                 attempts: tries.attempts,
                 best: tries.best,
                 completed: tries.completed,
+                deaths: tries.deaths,
                 parts: (0u8..)
                     .zip(tries.parts)
                     .filter(|(_, (_, count, _))| *count > 0)
@@ -657,8 +713,7 @@ impl Levels {
                     .collect(),
             })
             .collect();
-        levels.sort_by_key(|level| std::cmp::Reverse(level.attempts));
-        levels
+        (levels, playing)
     }
 }
 
@@ -1020,6 +1075,7 @@ mod tests {
                     attempts: 2,
                     best: Some(100),
                     completed: true,
+                    deaths: 1,
                     parts: vec![part(0, 140, 0), part(10, 120, 1), part(95, 150, 0)],
                 },
                 Level {
@@ -1027,11 +1083,70 @@ mod tests {
                     attempts: 1,
                     best: None,
                     completed: false,
+                    deaths: 1,
                     parts: vec![],
                 },
             ]
         );
         assert_eq!(session.info.stats.measured_ms, 60_000);
+    }
+
+    #[test]
+    fn the_level_that_is_played_now() {
+        let (_dir, mut recorder) = recorder();
+        let step = |recorder: &mut Recorder, second: u64, level: &str, attempt, percent| {
+            let step = Step {
+                kind: StepKind::Move,
+                level: level.into(),
+                attempt,
+                percent: Some(percent),
+            };
+            recorder.step(&step, START + second * 1000).unwrap();
+        };
+        // The sessions of the tests are in the past, so the real clock would call them over.
+        let live = |recorder: &Recorder| {
+            let live = recorder.live(START + 15_000);
+            let history = History {
+                live,
+                ..recorder.history()
+            };
+            history.live(200, 100)
+        };
+        let playing = |recorder: &Recorder| live(recorder).expect("a session").playing;
+        let now = |name: &str, level, practice, percent| {
+            Some(Playing {
+                name: name.into(),
+                level,
+                practice,
+                percent,
+            })
+        };
+        assert!(live(&recorder).is_none());
+        recorder.set_game(Some("Game".into()), START).unwrap();
+        play(&mut recorder, 0, 5, 100);
+        assert_eq!(playing(&recorder), None);
+        step(&mut recorder, 5, "1 First", 1, 40);
+        assert_eq!(playing(&recorder), now("First", Some(0), false, Some(40)));
+        // The list is sorted by attempts, and the level now is found in it all the same.
+        step(&mut recorder, 6, "2 Second", 1, 10);
+        step(&mut recorder, 7, "2 Second", 2, 20);
+        step(&mut recorder, 8, "1 First", 2, 30);
+        step(&mut recorder, 9, "2 Second", 3, 50);
+        assert_eq!(playing(&recorder), now("Second", Some(0), false, Some(50)));
+        step(&mut recorder, 10, "1 First", 0, 70);
+        assert_eq!(playing(&recorder), now("First", Some(1), true, None));
+        step(&mut recorder, 11, "3 Third", 0, 70);
+        assert_eq!(playing(&recorder), now("Third", None, true, None));
+        // Closing the game closes the level, and the same attempt opens it again.
+        recorder.set_game(None, START + 12_000).unwrap();
+        assert_eq!(playing(&recorder), None);
+        recorder
+            .set_game(Some("Game".into()), START + 13_000)
+            .unwrap();
+        step(&mut recorder, 14, "3 Third", 0, 70);
+        assert_eq!(playing(&recorder), now("Third", None, true, None));
+        recorder.finish();
+        assert!(live(&recorder).is_none());
     }
 
     #[test]

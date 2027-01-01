@@ -971,6 +971,19 @@ pub fn get_session(app: State<'_, App>, id: u64) -> Result<SessionDetails, Strin
         .map_err(|e| e.to_string())
 }
 
+/// The session that is being recorded now.
+#[tauri::command(async)]
+pub fn live_session(app: State<'_, App>) -> Option<SessionDetails> {
+    let history = app.recorder().history();
+    history.live(app.max_bpm(), 600)
+}
+
+/// Closes the current session. The next heart rate starts a new one.
+#[tauri::command(async)]
+pub fn finish_session(app: State<'_, App>) {
+    app.recorder().finish();
+}
+
 /// Running programs the user can add as games.
 #[tauri::command(async)]
 pub fn list_programs(app: State<'_, App>) -> Vec<Program> {
