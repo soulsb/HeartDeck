@@ -142,10 +142,17 @@ class $modify(HeartDeckPlayLayer, PlayLayer) {
         }));
     }
 
+#if GEODE_COMP_GD_VERSION >= 22090
     bool init(GJGameLevel* level, bool dontCreateObjects) {
         Sender::get().refresh();
         return PlayLayer::init(level, dontCreateObjects);
     }
+#else
+    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
+        Sender::get().refresh();
+        return PlayLayer::init(level, useReplay, dontCreateObjects);
+    }
+#endif
 
     void resetLevel() {
         PlayLayer::resetLevel();
