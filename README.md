@@ -26,8 +26,8 @@ Your hands are shaking in a 1v3, and nobody can see it. HeartDeck shows your hea
 | 📈 **After the match** | A chart of every session: where you were calm and where you were on fire. Separate for each game, with a picture ready to post |
 | 🎯 **Kills and deaths** | Marked on the chart in CS2, Dota 2 and League of Legends |
 | ⌚ **With your sensor** | Chest straps, armbands and watches with Bluetooth |
-| 📱 **On your phone** | A second screen next to your monitor: point the camera at a code, nothing to install |
-| 🏃 **At a workout** | Your heart rate and the color of its zone on the whole screen, seen from across the room |
+| 📱 **On your phone** | _In the next version._ A second screen next to your monitor: point the camera at a code, nothing to install |
+| 🏃 **At a workout** | _In the next version._ Your heart rate and the color of its zone on the whole screen, seen from across the room |
 | 🔒 **Only yours** | Your heart rate stays on your computer unless you turn on the phone screen or the VRChat avatar |
 
 <table>
