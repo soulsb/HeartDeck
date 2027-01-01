@@ -7,6 +7,9 @@ let session = null;
 let sensorsOpen = false;
 let nowTimer = null;
 let windowShown = true;
+/** Which session is on the chart, and when it was drawn. */
+let chartOf = null;
+let chartAt = 0;
 
 /** Called when the tab is opened or left, the window is shown or closed, and after changes in the program. */
 function followNow() {
@@ -90,6 +93,10 @@ function showNow() {
   showLegend($("now-legend"), marks);
   // Somebody who reads the chart must not lose the place.
   if ($("now-chart").querySelector(".tip:not([hidden])")) return;
+  // One second is not visible on the chart, and WebKit does not give all memory of a redraw back.
+  if (chartOf === session.id && Date.now() - chartAt < 5000) return;
+  chartOf = session.id;
+  chartAt = Date.now();
   drawChart($("now-chart"), session);
 }
 
