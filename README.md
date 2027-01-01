@@ -25,6 +25,8 @@ Your hands are shaking in a 1v3, and nobody can see it. HeartDeck shows your hea
 | 🏆 **Challenge** | "Keep it below 110": a timer, a score and a penalty your viewers can see |
 | 📈 **After the match** | A chart of every session: where you were calm and where you were on fire. Separate for each game, with a picture ready to post |
 | 🎯 **Kills and deaths** | Marked on the chart in CS2, Dota 2 and League of Legends |
+| 🟦 **Geometry Dash** | _In the next version._ At which percent of a level your heart beats the fastest, with [our mod for Geode](mods/geometry-dash/README.md) |
+| 🧱 **Roblox** | _In the next version._ Every experience has a heart rate of its own |
 | ⌚ **With your sensor** | Chest straps, armbands and watches with Bluetooth |
 | 📱 **On your phone** | _In the next version._ A second screen next to your monitor: point the camera at a code, nothing to install |
 | 🏃 **At a workout** | _In the next version._ Your heart rate and the color of its zone on the whole screen, seen from across the room |
@@ -102,12 +104,16 @@ Any with the standard Bluetooth Heart Rate Service should. None has been confirm
 Only one question a day to GitHub: is there a new version? You can turn it off in the settings. HeartDeck has no server, and the page for OBS opens only on your computer. The big screen for a phone is off by default. While it is on, your heart rate can be opened by a link with a key inside your local network, and does not go to the internet.
 
 If you turn on "VRChat avatar", HeartDeck passes your heart rate to VRChat on the same computer, and VRChat shows it to other players. It is off by default.
+
+If you turn on "Roblox: every experience on its own", HeartDeck asks Roblox what an experience is called, once for each. Only its number is sent, never your heart rate. It is off by default.
 </details>
 
 <details>
 <summary><b>How does HeartDeck know about kills? Is it a cheat?</b></summary>
 
 It does not read the memory of games or change them. CS2 and Dota 2 send their events themselves through an official feature of Valve, League of Legends gives them on an official page of Riot on your computer. CS2 and Dota 2 need a small file in the folder of the game: HeartDeck adds it only if you turn this on in the settings, and deletes it when you turn it off. Dota 2 also needs the launch option `-gamestateintegration` in Steam.
+
+In Geometry Dash a [separate mod for Geode](mods/geometry-dash/README.md) does it, and you install it yourself. In Roblox there are no mods and no marks: HeartDeck only reads the log that Roblox keeps on your computer, to know which experience you are in.
 </details>
 
 ## Hotkeys

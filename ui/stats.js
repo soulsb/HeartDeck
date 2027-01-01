@@ -114,7 +114,7 @@ function showGameTiles(parts) {
   $("game-time").textContent = duration(time);
 }
 
-const MARKS = ["kill", "death", "round", "tilt"];
+const MARKS = ["kill", "death", "round", "tilt", "complete"];
 /** Different shapes, so that they can be told apart without colors. */
 function drawMark(kind, x, y) {
   const d = {
@@ -122,6 +122,7 @@ function drawMark(kind, x, y) {
     death: `M${x - 3.5} ${y - 3.5}l7 7m0-7l-7 7`,
     round: `M${x} ${y - 5}v10`,
     tilt: `M${x} ${y - 4.5}l4.5 8h-9Z`,
+    complete: `M${x - 4.5} ${y}l3.5 3.5 6-7`,
   }[kind];
   return draw("path", { d, class: `mark ${kind}` });
 }
@@ -168,6 +169,53 @@ function showSession(session) {
     }),
   );
   drawChart(session);
+  showLevels(session.levels ?? []);
+}
+
+// Levels of Geometry Dash
+
+const PART = 5;
+const showLevels = onceFor((levels) => {
+  $("levels").replaceChildren(
+    ...levels.map(({ name, attempts, best, completed, parts }, i) => {
+      const about = [
+        t("level.attempts").replace("{n}", number.format(attempts)),
+        completed ? t("level.done") : best !== null && t("level.best").replace("{n}", best),
+      ];
+      const box = make("div", { className: "group padded" }, make("b", { textContent: name || t("level.unnamed") }), make("small", { textContent: about.filter(Boolean).join(" · ") }));
+      // Two pieces are not a way through a level yet.
+      if (parts.length > 2) {
+        const peak = parts.reduce((a, b) => (b.bpm > a.bpm ? b : a));
+        const text = t("level.peak").replace("{from}", peak.from).replace("{to}", peak.from + PART);
+        box.append(make("p", { textContent: `${text}: ${peak.bpm} ${t("bpm")}` }), levelChart(parts, peak));
+      }
+      return i ? box : make("div", {}, make("h3", { textContent: t("level.title") }), box);
+    }),
+  );
+});
+
+/** One column for every five percent. They do not start at zero, so the numbers are written out. */
+function levelChart(parts, peak) {
+  const values = parts.map((p) => p.bpm);
+  const low = Math.min(...values);
+  const room = Math.max(10, peak.bpm - low);
+  const columns = [];
+  for (let from = 0; from < 100; from += PART) {
+    const part = parts.find((p) => p.from === from);
+    const column = make("span", { className: "column" });
+    if (part) {
+      const bar = make("i", { className: part === peak ? "peak" : "" });
+      bar.style.height = `${20 + ((part.bpm - low) / room) * 80}%`;
+      const deaths = part.deaths ? `, ${t("level.deaths").replace("{n}", part.deaths)}` : "";
+      column.append(bar);
+      column.title = `${from}–${from + PART}%: ${part.bpm} ${t("bpm")}${deaths}`;
+    }
+    columns.push(column);
+  }
+  const chart = make("div", { className: "columns", role: "img" }, ...columns);
+  chart.ariaLabel = `${t("level.chart")}: ${columns.map((c) => c.title).filter(Boolean).join("; ")}`;
+  const marks = [0, 25, 50, 75, 100].map((percent) => make("span", { textContent: `${percent}%` }));
+  return make("div", { className: "level-chart" }, chart, make("div", { className: "percents", ariaHidden: "true" }, ...marks));
 }
 
 /** Step that gives a handful of round labels. */
@@ -224,8 +272,14 @@ function drawChart({ segments, borders, marks, stats: { min, average, max, durat
     svg.append(draw("path", { d: segment.length > 1 ? d : `${d}h.01`, class: "pulse" }));
   }
 
+  let death = -Infinity;
   for (const [ms, kind] of marks) {
     if (ms > span) continue;
+    // Hundreds of deaths in an hour are normal in some games. The legend has their number.
+    if (kind === "death") {
+      if (x(ms) - death < 9) continue;
+      death = x(ms);
+    }
     if (kind === "round") svg.append(draw("line", { x1: x(ms), x2: x(ms), y1: top, y2: height - bottom, class: "round" }));
     svg.append(drawMark(kind, x(ms), height - bottom - 8));
   }

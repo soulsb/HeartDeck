@@ -12,6 +12,16 @@ pub struct Game {
     pub name: String,
 }
 
+/// The game that is running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Playing {
+    /// Lower case, without `.exe`.
+    pub program: String,
+    pub name: String,
+    /// Unix seconds.
+    pub started: u64,
+}
+
 /// A running program the user can pick as a game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Program {
@@ -140,7 +150,7 @@ pub struct Watcher {
 
 impl Watcher {
     /// The game that was started last, if any is running.
-    pub fn current(&mut self, own: &[Game]) -> Option<String> {
+    pub fn current(&mut self, own: &[Game]) -> Option<Playing> {
         let light = ProcessRefreshKind::nothing().without_tasks();
         self.system
             .refresh_processes_specifics(ProcessesToUpdate::All, true, light);
@@ -169,9 +179,13 @@ impl Watcher {
                         .any(|a| a.contains("net.minecraft") || a.contains(".minecraft"));
                 minecraft.then(|| "Minecraft".to_string())
             })?;
-            Some((process.start_time(), name))
+            Some(Playing {
+                program: plain(&program),
+                name,
+                started: process.start_time(),
+            })
         });
-        games.max().map(|(_, name)| name)
+        games.max_by(|a, b| (a.started, &a.name).cmp(&(b.started, &b.name)))
     }
 
     /// Programs that may be games, the heaviest first. Those of the system are left out.
@@ -295,7 +309,11 @@ mod tests {
         });
         child.kill().unwrap();
         child.wait().unwrap();
-        assert_eq!(found.as_deref(), Some("Test"));
+        let found = found.expect("the game is found");
+        assert_eq!(
+            (found.program.as_str(), found.name.as_str()),
+            (name, "Test")
+        );
         assert_eq!(watcher.current(&own), None);
     }
 }

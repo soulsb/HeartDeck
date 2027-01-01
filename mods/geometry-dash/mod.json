@@ -1,0 +1,15 @@
+{
+  "geode": "6.1.0",
+  "gd": { "win": "2.2091", "mac": "2.2091" },
+  "id": "soulsb.heartdeck",
+  "name": "HeartDeck",
+  "version": "v1.0.0",
+  "developer": "soulsb",
+  "description": "Heart rate for every percent of a level, with the free HeartDeck app",
+  "tags": ["utility", "offline"],
+  "links": {
+    "source": "https://github.com/soulsb/HeartDeck",
+    "homepage": "https://github.com/soulsb/HeartDeck"
+  },
+  "issues": { "info": "Tell us what happened, in English or Russian", "url": "https://github.com/soulsb/HeartDeck/issues/new/choose" }
+}

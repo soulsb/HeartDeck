@@ -29,8 +29,9 @@ function onExtras(app) {
   $("link-discord").checked = app.links.discord;
   $("link-discord-row").hidden = !app.links.discord_possible;
   onTwitch(app.links);
-  for (const game of ["cs2", "dota", "lol"]) $(`events-${game}`).checked = app.events[game];
+  for (const game of ["cs2", "dota", "lol", "geometry_dash", "roblox"]) $(`events-${game}`).checked = app.events[game];
   for (const game of ["cs2", "dota"]) if (app.events[game]) $(`events-${game}-note`).textContent = t("events.on");
+  $("events-geometry_dash-note").textContent = t(app.events.geometry_dash_seen ? "events.mod_on" : "events.mod");
   $("events-steam").hidden = !app.events.dota;
   listGames(app.games, app.game);
 }
@@ -140,6 +141,8 @@ $("games-add").addEventListener("click", async () => {
 });
 
 $("events-lol").addEventListener("change", (e) => invoke("set_lol_events", { on: e.target.checked }));
+$("events-geometry_dash").addEventListener("change", (e) => invoke("set_geometry_dash", { on: e.target.checked }));
+$("events-roblox").addEventListener("change", (e) => invoke("set_roblox", { on: e.target.checked }));
 for (const game of ["cs2", "dota"]) {
   $(`events-${game}`).addEventListener("change", async ({ target }) => {
     const note = $(`events-${game}-note`);

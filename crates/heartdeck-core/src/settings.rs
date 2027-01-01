@@ -1,6 +1,7 @@
 //! The settings file.
 
 use std::{
+    collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -68,6 +69,9 @@ pub struct Settings {
     /// Games the user has added to the known ones.
     pub games: Vec<Game>,
     pub events: GameEvents,
+    /// What Roblox calls its experiences, by number. Kept, so that each is asked for only once and
+    /// has one name in the whole history.
+    pub roblox: BTreeMap<u64, String>,
     pub links: Links,
     /// `None` follows the system.
     pub language: Option<Language>,
@@ -78,7 +82,7 @@ pub struct Settings {
     pub close_to_tray: bool,
     /// The first-run guide was finished or skipped.
     pub onboarded: bool,
-    /// Ask GitHub about new versions. The only request HeartDeck makes to the internet.
+    /// Ask GitHub about new versions. The only request HeartDeck makes to the internet on its own.
     pub check_updates: bool,
 }
 
@@ -101,7 +105,12 @@ pub struct GameEvents {
     pub cs2: bool,
     pub dota: bool,
     pub lol: bool,
-    /// The key in those files, made when it is first needed.
+    /// Needs a mod in the game, and without it nothing happens.
+    pub geometry_dash: bool,
+    /// Every experience counts as a game of its own. Asks Roblox for its name, so it waits for
+    /// the user.
+    pub roblox: bool,
+    /// The key in the files for the games, made when it is first needed.
     pub key: String,
 }
 
@@ -120,6 +129,8 @@ impl Default for GameEvents {
             cs2: false,
             dota: false,
             lol: true,
+            geometry_dash: true,
+            roblox: false,
             key: String::new(),
         }
     }
@@ -251,6 +262,7 @@ impl Default for Settings {
             effects: Effects::default(),
             games: Vec::new(),
             events: GameEvents::default(),
+            roblox: BTreeMap::new(),
             links: Links::default(),
             language: None,
             appearance: None,

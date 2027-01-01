@@ -6,10 +6,20 @@ mod hotkeys;
 mod overlay;
 mod tray;
 
-use std::{path::PathBuf, sync::Mutex, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 use app::App;
-use heartdeck_core::{games, gsi, logfile::LogFile, lol, state::Status};
+use heartdeck_core::{
+    games::{self, Playing},
+    geometry_dash, gsi,
+    logfile::LogFile,
+    lol, roblox,
+    state::Status,
+};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
@@ -20,6 +30,8 @@ use tokio::sync::{mpsc, watch};
 const HIDDEN: &str = "--hidden";
 /// Opens the big screen, also when HeartDeck is already running. For shortcuts and for the tests.
 const BIG: &str = "--big";
+/// Roblox did not say what an experience is called, maybe there is no internet.
+const ASK_AGAIN: Duration = Duration::from_secs(60);
 
 /// Games in exclusive full screen own the whole picture, so nothing can be drawn above them.
 /// Windows tells when there is one, and the interface can then say what to do.
@@ -62,6 +74,38 @@ fn forward<T>(
     });
 }
 
+/// Names the experience that is played in Roblox.
+#[derive(Default)]
+struct Experiences {
+    log: roblox::Log,
+    /// When the last question to Roblox got no answer.
+    failed: Option<Instant>,
+}
+
+impl Experiences {
+    /// Just the name of the game in its menu, and while the name of the experience is not known.
+    fn name(&mut self, handle: &AppHandle, playing: Playing) -> String {
+        let Some(experience) = self.log.experience(playing.started) else {
+            return playing.name;
+        };
+        let app = handle.state::<App>();
+        let wait = self.failed.is_some_and(|at| at.elapsed() < ASK_AGAIN);
+        if wait && !app.settings().roblox.contains_key(&experience) {
+            return playing.name;
+        }
+        match app.roblox_name(handle, experience) {
+            Some(name) => {
+                self.failed = None;
+                format!("{}: {name}", playing.name)
+            }
+            None => {
+                self.failed = Some(Instant::now());
+                playing.name
+            }
+        }
+    }
+}
+
 /// Everything that happens without a message from the sensor: the clock of the challenge, the
 /// game that is running and what happens in it.
 fn follow_games(handle: &AppHandle, mut messages: mpsc::Receiver<Value>) {
@@ -78,11 +122,21 @@ fn follow_games(handle: &AppHandle, mut messages: mpsc::Receiver<Value>) {
     let watcher = handle.clone();
     std::thread::spawn(move || {
         let mut programs = games::Watcher::default();
+        let mut experiences = Experiences::default();
         loop {
             let app = watcher.state::<App>();
             let settings = app.settings();
             if settings.record {
-                app.set_game(&watcher, programs.current(&settings.games));
+                let playing = programs.current(&settings.games);
+                let game = playing.map(|playing| {
+                    let roblox = roblox::PROGRAMS.contains(&playing.program.as_str());
+                    if roblox && settings.events.roblox {
+                        experiences.name(&watcher, playing)
+                    } else {
+                        playing.name
+                    }
+                });
+                app.set_game(&watcher, game);
             }
             std::thread::sleep(Duration::from_secs(5));
         }
@@ -93,8 +147,11 @@ fn follow_games(handle: &AppHandle, mut messages: mpsc::Receiver<Value>) {
         let mut events = gsi::Events::default();
         while let Some(message) = messages.recv().await {
             let app = valve.state::<App>();
-            if let Some(marks) = events.feed(&message, &app.settings().events.key) {
+            let key = app.settings().events.key;
+            if let Some(marks) = events.feed(&message, &key) {
                 app.mark(&marks);
+            } else if let Some(steps) = geometry_dash::read(&message, &key) {
+                app.follow_level(&valve, &steps);
             }
         }
     });
@@ -176,6 +233,8 @@ fn main() {
             app::list_programs,
             app::set_lol_events,
             app::set_game_events,
+            app::set_geometry_dash,
+            app::set_roblox,
             app::save_picture,
             app::list_sessions,
             app::get_session,

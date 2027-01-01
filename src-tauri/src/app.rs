@@ -16,11 +16,13 @@ use heartdeck_core::{
     effects::{Director, Effects, Moment, Show},
     engine::Engine,
     games::{self, Program},
+    geometry_dash,
     gsi::{self, ValveGame},
     logfile,
     phone::{self, Phone, PhoneStatus},
+    roblox,
     server::{Outputs, Server, ServerStatus},
-    session::{self, Mark, Recorder, SessionDetails, SessionInfo},
+    session::{self, Mark, Recorder, SessionDetails, SessionInfo, Step},
     settings::{
         Accent, Appearance, Corner, Device, DeviceKind, Hotkeys, Language, Settings, Source, Store,
         DEFAULT_SIZE, MAX_WIDTH, MIN_SIZE,
@@ -72,6 +74,8 @@ pub struct App {
     /// The game that is running now.
     game: Mutex<Option<String>>,
     game_messages: mpsc::Sender<serde_json::Value>,
+    /// The mod in Geometry Dash has sent something since the start.
+    geometry_dash_seen: AtomicBool,
     links: Mutex<Running>,
     twitch: watch::Sender<TwitchStatus>,
     config_dir: PathBuf,
@@ -155,6 +159,9 @@ struct Events {
     cs2: bool,
     dota: bool,
     lol: bool,
+    geometry_dash: bool,
+    geometry_dash_seen: bool,
+    roblox: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -197,6 +204,7 @@ impl App {
             director: Mutex::new(Director::default()),
             game: Mutex::new(None),
             game_messages,
+            geometry_dash_seen: AtomicBool::new(false),
             links: Mutex::new(Running::default()),
             twitch: watch::Sender::new(TwitchStatus::Off),
             config_dir: config_dir.into(),
@@ -256,6 +264,36 @@ impl App {
                 log::warn!("a mark is not saved: {error}");
             }
         }
+    }
+
+    /// What the mod in Geometry Dash says.
+    pub fn follow_level(&self, handle: &AppHandle, steps: &[Step]) {
+        if !self.settings().events.geometry_dash {
+            return;
+        }
+        let mut recorder = self.recorder();
+        for step in steps {
+            if let Err(error) = recorder.step(step, now_ms()) {
+                log::warn!("a step in a level is not saved: {error}");
+            }
+        }
+        drop(recorder);
+        if !self.geometry_dash_seen.swap(true, Ordering::Relaxed) {
+            self.announce(handle);
+        }
+    }
+
+    /// The name of an experience in Roblox. Asks Roblox only for those that were never played.
+    /// Waits for the answer, so it must not be called from the window thread.
+    pub fn roblox_name(&self, handle: &AppHandle, experience: u64) -> Option<String> {
+        if let Some(name) = self.settings().roblox.get(&experience) {
+            return Some(name.clone());
+        }
+        let name = tauri::async_runtime::block_on(roblox::name(experience))?;
+        self.update(handle, |s| {
+            s.roblox.insert(experience, name.clone());
+        });
+        Some(name)
     }
 
     pub fn game(&self) -> Option<String> {
@@ -320,8 +358,16 @@ impl App {
     }
 
     /// The files of the games hold the port, so they are written again when it changes.
-    fn connect_games(&self, port: u16) {
+    fn connect_games(&self, handle: &AppHandle, port: u16) {
         let mut events = self.settings().events;
+        if events.geometry_dash && events.key.is_empty() {
+            events.key = gsi::new_token();
+            self.update(handle, |s| s.events.key.clone_from(&events.key));
+        }
+        let link = events.geometry_dash.then_some((port, events.key.as_str()));
+        if let Err(error) = geometry_dash::connect(&self.config_dir, link) {
+            log::warn!("Geometry Dash is not connected: {error}");
+        }
         for game in ValveGame::ALL {
             if *events.valve(game) {
                 if let Err(error) = game.connect(true, port, &events.key) {
@@ -427,7 +473,7 @@ impl App {
     /// The link is saved in OBS, so the port must stay the same from now on.
     pub fn keep_port(&self, handle: &AppHandle, status: &ServerStatus) {
         if let (false, Some(port)) = (status.busy, status.port) {
-            self.connect_games(port);
+            self.connect_games(handle, port);
         }
         if !status.busy && status.port.is_some() && status.port != self.settings().port {
             self.update(handle, |s| s.port = status.port);
@@ -519,6 +565,9 @@ impl App {
                 cs2: settings.events.cs2,
                 dota: settings.events.dota,
                 lol: settings.events.lol,
+                geometry_dash: settings.events.geometry_dash,
+                geometry_dash_seen: self.geometry_dash_seen.load(Ordering::Relaxed),
+                roblox: settings.events.roblox,
             },
             links: Links {
                 vrchat: settings.links.vrchat,
@@ -892,7 +941,21 @@ pub fn set_lol_events(handle: AppHandle, app: State<'_, App>, on: bool) {
     app.update(&handle, |s| s.events.lol = on);
 }
 
+#[tauri::command]
+pub fn set_roblox(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.update(&handle, |s| s.events.roblox = on);
+}
+
 // The commands below read or write files, so they run outside the window thread.
+
+#[tauri::command(async)]
+pub fn set_geometry_dash(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.update(&handle, |s| s.events.geometry_dash = on);
+    let port = app.subscribe_server().borrow().port;
+    if let Some(port) = port {
+        app.connect_games(&handle, port);
+    }
+}
 
 #[tauri::command(async)]
 pub fn list_sessions(app: State<'_, App>) -> Vec<SessionInfo> {
@@ -1061,6 +1124,7 @@ pub enum Link {
     Release,
     Problem,
     Themes,
+    GeometryDash,
 }
 
 #[tauri::command]
@@ -1069,6 +1133,7 @@ pub fn open_link(link: Link) {
         Link::Release => "releases/latest",
         Link::Problem => "issues/new/choose",
         Link::Themes => "blob/main/docs/themes.md",
+        Link::GeometryDash => "tree/main/mods/geometry-dash#readme",
     };
     open_with_system(format!("{}/{page}", env!("CARGO_PKG_REPOSITORY")));
 }
