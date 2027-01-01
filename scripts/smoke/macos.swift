@@ -193,6 +193,66 @@ wait(5)
 check(window.styleMask.contains(.fullScreen), "the game is in its own full screen space")
 inspect("fullscreen")
 
+// The big screen, opened at the start, and the link for a phone by the address in the network.
+run("/usr/bin/pkill", ["-x", "heartdeck"])
+wait(2)
+try! #"{"onboarded":true,"source":{"kind":"simulator","scenario":"rest"},"overlay":{"visible":true},"phone":{"on":true,"key":"smoketestkey"}}"#
+    .write(toFile: config + "/settings.json", atomically: true, encoding: .utf8)
+run("/usr/bin/open", ["-n", appPath, "--env", "HEARTDECK_CONFIG_DIR=\(config)", "--args", "--big"])
+wait(12)
+let page = "http://$(ipconfig getifaddr $(route -n get default | awk '/interface:/{print $2}')):47820"
+check(run("/bin/sh", ["-c", "curl -sf \(page)/smoketestkey/ | grep -q big.js"]) == 0, "the page for a phone opens by the address in the network")
+check(run("/bin/sh", ["-c", "test $(curl -s -o /dev/null -w '%{http_code}' \(page)/api/heart) = 404"]) == 0, "without the key there is nothing")
+check(run("/usr/bin/pgrep", ["-x", "caffeinate"]) == 0, "the screen is kept on")
+run("/usr/sbin/screencapture", ["-x", "-t", "png", "/tmp/smoke-big.png"])
+if let data = try? Data(contentsOf: URL(fileURLWithPath: "/tmp/smoke-big.png")), let image = NSBitmapImageRep(data: data) {
+    let (right, bottom) = (image.pixelsWide - 5, image.pixelsHigh - 5)
+    // The colors of the display differ from those of the page, so only blue is asked for.
+    // The Dock would be in the middle at the bottom.
+    let dock = (right / 2, bottom - image.pixelsHigh / 20)
+    let blue = [(5, 5), (right, 5), (5, bottom), (right, bottom), dock].allSatisfy { x, y in
+        guard let c = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+        return c.blueComponent > 0.85 && c.redComponent < 0.5
+    }
+    check(blue, "the color of the zone fills the whole screen")
+}
+run("/usr/bin/sips", ["-s", "format", "jpeg", "-Z", "1400", "/tmp/smoke-big.png", "--out", "/tmp/smoke-big.jpg"])
+if let data = try? Data(contentsOf: URL(fileURLWithPath: "/tmp/smoke-big.jpg")) {
+    print("big JPG: \(data.base64EncodedString())")
+}
+print("in front: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing")")
+for info in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]] {
+    print("window: \(info[kCGWindowOwnerName as String] ?? "?") \(info[kCGWindowLayer as String] ?? "?") \(info[kCGWindowBounds as String] ?? "?")")
+}
+func bigIsOpen() -> Bool {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+    return list.contains {
+        $0[kCGWindowOwnerName as String] as? String == "HeartDeck"
+            && ($0[kCGWindowBounds as String] as! [String: Double])["Width"]! >= screen.frame.width
+    }
+}
+func escape() {
+    for down in [true, false] {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)
+        print("flags before: \(event?.flags.rawValue ?? 0)")
+        // Without this the event keeps the Command key of the shortcut pressed above.
+        event?.flags = []
+        event?.post(tap: .cghidEventTap)
+    }
+    wait(3)
+}
+check(bigIsOpen(), "the big screen is open")
+escape()
+check(!bigIsOpen(), "Esc closes the big screen")
+if bigIsOpen() {
+    mouse(.leftMouseDown, 300, 300)
+    mouse(.leftMouseUp, 300, 300)
+    escape()
+    print("after a click Esc \(bigIsOpen() ? "does not help either" : "works")")
+}
+check(run("/usr/bin/pgrep", ["-x", "caffeinate"]) != 0, "after that the display may sleep")
+check(run("/usr/bin/pgrep", ["-x", "heartdeck"]) == 0, "the app goes on without the big screen")
+
 // There is no Bluetooth here, but this is where macOS stops programs that did not declare its use.
 run("/usr/bin/pkill", ["-x", "heartdeck"])
 wait(2)

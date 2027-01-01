@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>HeartDeck</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Added to the home screen, the page opens without the bars of the browser. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#10131a" />
+    <link rel="stylesheet" href="big.css" />
+  </head>
+  <body>
+    <main id="live" hidden>
+      <strong id="bpm"></strong>
+      <p id="effort">
+        <svg id="heart" viewBox="46 78 420 382"><path d="M256 152 320 88H398L456 146V250L256 450 56 250V146L114 88H192Z" /></svg>
+        <span id="zone"></span>
+        <span id="percent"></span>
+      </p>
+      <ol id="zones" aria-hidden="true"><li>1</li><li>2</li><li>3</li><li>4</li><li>5</li></ol>
+    </main>
+    <main id="quiet">
+      <h1 id="status" role="status"></h1>
+      <p id="hint"></p>
+    </main>
+    <p id="tap" data-t="big.tap" hidden></p>
+    <script src="i18n.js"></script>
+    <script src="awake.js"></script>
+    <script src="big.js"></script>
+  </body>
+</html>

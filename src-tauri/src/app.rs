@@ -18,6 +18,7 @@ use heartdeck_core::{
     games::{self, Program},
     gsi::{self, ValveGame},
     logfile,
+    phone::{self, Phone, PhoneStatus},
     server::{Outputs, Server, ServerStatus},
     session::{self, Mark, Recorder, SessionDetails, SessionInfo},
     settings::{
@@ -40,7 +41,7 @@ use tokio::{
     task::AbortHandle,
 };
 
-use crate::{hotkeys, overlay, tray};
+use crate::{big, hotkeys, overlay, tray};
 
 pub const NO_HOTKEYS: Hotkeys = Hotkeys {
     edit: String::new(),
@@ -53,6 +54,8 @@ pub struct App {
     store: Mutex<Store>,
     engine: Mutex<Engine>,
     server: Mutex<Server>,
+    phone: Mutex<Phone>,
+    language: watch::Sender<Language>,
     recorder: Mutex<Recorder>,
     themes: Themes,
     views: watch::Sender<Views>,
@@ -60,6 +63,8 @@ pub struct App {
     editing: AtomicBool,
     /// Whether the settings window is on the screen.
     main_open: AtomicBool,
+    /// Whether there is a window with the big screen.
+    big_open: AtomicBool,
     autostart: AtomicBool,
     hotkey_errors: Mutex<Hotkeys>,
     exclusive_game: AtomicBool,
@@ -130,6 +135,7 @@ pub struct Snapshot {
     heart: HrState,
     search: Search,
     server: ServerStatus,
+    phone: PhoneStatus,
     views: Views,
     max_hr: MaxHr,
     /// The maximum that follows from `max_hr`.
@@ -180,8 +186,11 @@ impl App {
             engine: Mutex::new(engine),
             recorder: Mutex::new(recorder),
             server: Mutex::new(Server::default()),
+            phone: Mutex::new(Phone::default()),
+            language: watch::Sender::new(Language::En),
             editing: AtomicBool::new(false),
             main_open: AtomicBool::new(false),
+            big_open: AtomicBool::new(false),
             autostart: AtomicBool::new(false),
             hotkey_errors: Mutex::new(NO_HOTKEYS),
             exclusive_game: AtomicBool::new(false),
@@ -375,6 +384,35 @@ impl App {
         server.start(runtime.inner(), port, avoid, outputs);
     }
 
+    pub fn subscribe_phone(&self) -> watch::Receiver<PhoneStatus> {
+        self.phone.lock().unwrap().subscribe()
+    }
+
+    /// Opens the big screen for phones or closes it, as the settings say.
+    pub fn apply_phone(&self) {
+        let wanted = self.settings().phone;
+        self.language.send_replace(self.language());
+        let outputs = phone::Outputs {
+            heart: self.engine().subscribe(),
+            language: self.language.subscribe(),
+        };
+        let mut phone = self.phone.lock().unwrap();
+        if wanted.on {
+            let runtime = tauri::async_runtime::handle();
+            phone.start(runtime.inner(), wanted.port, &wanted.key, outputs);
+        } else {
+            phone.stop();
+        }
+    }
+
+    /// Links saved on phones have the port in them, so it stays the same from now on.
+    pub fn keep_phone_port(&self, handle: &AppHandle, status: &PhoneStatus) {
+        let kept = self.settings().phone.port;
+        if !status.busy && status.port.is_some() && status.port != kept {
+            self.update(handle, |s| s.phone.port = status.port);
+        }
+    }
+
     pub fn subscribe_views(&self) -> watch::Receiver<Views> {
         self.views.subscribe()
     }
@@ -416,7 +454,10 @@ impl App {
             let _ = handle.emit_to("main", event, value.clone());
         }
         if self.settings().overlay.visible {
-            let _ = handle.emit_to("overlay", event, value);
+            let _ = handle.emit_to("overlay", event, value.clone());
+        }
+        if self.big_open.load(Ordering::Relaxed) && matches!(event, "heart" | "app") {
+            let _ = handle.emit_to(big::LABEL, event, value);
         }
     }
 
@@ -424,6 +465,10 @@ impl App {
         if self.main_open.swap(open, Ordering::Relaxed) != open {
             wake(handle, "main", open);
         }
+    }
+
+    pub fn set_big_open(&self, open: bool) {
+        self.big_open.store(open, Ordering::Relaxed);
     }
 
     fn announce(&self, handle: &AppHandle) {
@@ -461,6 +506,7 @@ impl App {
             heart: engine.subscribe().borrow().clone(),
             search: engine.subscribe_search().borrow().clone(),
             server: self.subscribe_server().borrow().clone(),
+            phone: self.subscribe_phone().borrow().clone(),
             views: self.views.borrow().clone(),
             max_hr: settings.max_hr,
             max_bpm: settings.max_hr.bpm(),
@@ -668,6 +714,41 @@ pub fn copy_obs_link(handle: AppHandle, app: State<'_, App>) -> Result<(), Strin
 pub fn change_port(app: State<'_, App>) {
     let current = app.subscribe_server().borrow().port;
     app.start_server(None, current);
+}
+
+/// Lets phones in the local network open the big screen.
+#[tauri::command]
+pub fn set_phone(handle: AppHandle, app: State<'_, App>, on: bool) {
+    app.update(&handle, |s| {
+        s.phone.on = on;
+        if s.phone.key.is_empty() {
+            s.phone.key = phone::new_key();
+        }
+    });
+    app.apply_phone();
+}
+
+/// Makes a new link. The old one stops working everywhere.
+#[tauri::command]
+pub fn renew_phone_link(handle: AppHandle, app: State<'_, App>) {
+    let busy = app.subscribe_phone().borrow().busy;
+    app.update(&handle, |s| {
+        s.phone.key = phone::new_key();
+        if busy {
+            s.phone.port = None;
+        }
+    });
+    app.apply_phone();
+}
+
+#[tauri::command]
+pub fn copy_phone_link(handle: AppHandle, app: State<'_, App>, index: usize) -> Result<(), String> {
+    let status = app.subscribe_phone().borrow().clone();
+    let link = status.links.get(index).ok_or("there is no link")?;
+    handle
+        .clipboard()
+        .write_text(&link.url)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -925,6 +1006,7 @@ pub fn set_hotkeys(handle: AppHandle, app: State<'_, App>, hotkeys: Hotkeys) {
 #[tauri::command]
 pub fn set_language(handle: AppHandle, app: State<'_, App>, language: Option<Language>) {
     app.update(&handle, |s| s.language = language);
+    app.language.send_replace(app.language());
 }
 
 /// The frame of the window is drawn by the system, so the system has to know too.

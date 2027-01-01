@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod big;
 mod hotkeys;
 mod overlay;
 mod tray;
@@ -17,6 +18,8 @@ use tokio::sync::{mpsc, watch};
 
 /// Argument of the start together with the system.
 const HIDDEN: &str = "--hidden";
+/// Opens the big screen, also when HeartDeck is already running. For shortcuts and for the tests.
+const BIG: &str = "--big";
 
 /// Games in exclusive full screen own the whole picture, so nothing can be drawn above them.
 /// Windows tells when there is one, and the interface can then say what to do.
@@ -113,8 +116,12 @@ fn follow_games(handle: &AppHandle, mut messages: mpsc::Receiver<Value>) {
 fn main() {
     let builder = tauri::Builder::default()
         // Must be the first plugin: a second launch only brings the running window forward.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            tray::show_main(app)
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if args.iter().any(|arg| arg == BIG) {
+                big::open_soon(app);
+            } else {
+                tray::show_main(app);
+            }
         }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -140,6 +147,12 @@ fn main() {
             app::open_themes,
             app::copy_obs_link,
             app::change_port,
+            app::set_phone,
+            app::renew_phone_link,
+            app::copy_phone_link,
+            big::open_big,
+            big::close_big,
+            big::resize_big,
             app::show_overlay,
             app::edit_overlay,
             #[cfg(target_os = "macos")]
@@ -203,6 +216,7 @@ fn main() {
             let heart = state.engine().subscribe();
             let search = state.engine().subscribe_search();
             let server = state.subscribe_server();
+            let phone = state.subscribe_phone();
             let views = state.subscribe_views();
             let show = state.director().subscribe();
             let twitch = state.subscribe_twitch();
@@ -245,16 +259,31 @@ fn main() {
             });
             handle.state::<App>().apply_links();
             follow_games(handle, incoming);
+            forward(handle, "phone", phone, |handle, status| {
+                handle.state::<App>().keep_phone_port(handle, status)
+            });
+            handle.state::<App>().apply_phone();
+            if std::env::args().any(|arg| arg == BIG) {
+                big::open_soon(handle);
+            }
             forward(handle, "server", server, |handle, status| {
                 handle.state::<App>().keep_port(handle, status)
             });
             Ok(())
         })
         .on_window_event(|window, event| {
+            let handle = window.app_handle();
+            if window.label() == big::LABEL {
+                match event {
+                    WindowEvent::CloseRequested { .. } => big::closing(handle),
+                    WindowEvent::Focused(focused) => big::focused(handle, *focused),
+                    WindowEvent::Destroyed => big::closed(handle),
+                    _ => {}
+                }
+            }
             if window.label() != "main" {
                 return;
             }
-            let handle = window.app_handle();
             match event {
                 WindowEvent::CloseRequested { api, .. }
                     if tray::AVAILABLE && handle.state::<App>().settings().close_to_tray =>

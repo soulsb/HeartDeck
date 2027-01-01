@@ -57,6 +57,8 @@ pub struct Settings {
     pub overlay: Overlay,
     /// Port of the OBS page. Chosen once and then kept, because the link is saved in OBS.
     pub port: Option<u16>,
+    /// The big screen on a phone.
+    pub phone: Phone,
     pub looks: Looks,
     pub max_hr: MaxHr,
     /// Whether sessions are written to the history.
@@ -78,6 +80,17 @@ pub struct Settings {
     pub onboarded: bool,
     /// Ask GitHub about new versions. The only request HeartDeck makes to the internet.
     pub check_updates: bool,
+}
+
+/// Whether phones in the local network may open the big screen. The port and the key are kept, so
+/// that a link saved on the phone goes on working.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Phone {
+    pub on: bool,
+    pub port: Option<u16>,
+    /// The secret part of the link, made when it is first needed.
+    pub key: String,
 }
 
 /// Games whose kills, deaths and rounds are marked in the history.
@@ -230,6 +243,7 @@ impl Default for Settings {
             devices: Vec::new(),
             overlay: Overlay::default(),
             port: None,
+            phone: Phone::default(),
             looks: Looks::default(),
             max_hr: MaxHr::default(),
             record: true,

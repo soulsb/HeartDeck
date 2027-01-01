@@ -273,6 +273,7 @@ function onApp(next) {
   showPulse();
   onOptions(app);
   onExtras(app);
+  $("phone-on").checked = app.phone.on;
 }
 
 // Stream
@@ -306,6 +307,7 @@ addEventListener("DOMContentLoaded", async () => {
   await listen("search", onSearch);
   await listen("show", (show) => onChallenge(show.challenge));
   await listen("server", onServer);
+  await listen("phone", onPhone);
   await listen("views", onViews);
   const catchUp = async () => {
     const now = await invoke("snapshot");
@@ -314,6 +316,7 @@ addEventListener("DOMContentLoaded", async () => {
     onHeart(now.heart);
     onSearch(now.search);
     onServer(now.server);
+    onPhone(now.phone);
   };
   // The program sends nothing while the window is closed.
   await listen("awake", (shown) => shown && catchUp());
