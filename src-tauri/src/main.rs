@@ -11,7 +11,7 @@ use app::App;
 use heartdeck_core::{games, gsi, logfile::LogFile, lol, state::Status};
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tokio::sync::{mpsc, watch};
 
@@ -54,7 +54,7 @@ fn forward<T>(
         while values.changed().await.is_ok() {
             let value = values.borrow_and_update().clone();
             also(&handle, &value);
-            let _ = handle.emit(event, value);
+            handle.state::<App>().send(&handle, event, value);
         }
     });
 }
@@ -261,6 +261,7 @@ fn main() {
                 {
                     api.prevent_close();
                     let _ = window.hide();
+                    handle.state::<App>().set_main_open(handle, false);
                 }
                 // The overlay has no close button of its own, so it must not outlive the main window.
                 WindowEvent::Destroyed => handle.exit(0),

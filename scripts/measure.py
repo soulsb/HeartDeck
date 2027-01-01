@@ -1,11 +1,12 @@
 """Measures memory and processor use of the installed app the way it runs during a game:
 the overlay is shown, the settings window is closed. The simulator stands in for the sensor.
 
-    python measure.py <program> [minutes] [overlay|hidden|idle]
+    python measure.py <program> [minutes] [overlay|hidden|idle|open|neon]
 
-"hidden" is the same without the overlay, "idle" has no source: if memory grows, the difference
-between the three tells where. Needs psutil. The web views are separate processes, so they are
-counted too. On macOS they are not children of the app, but the system knows who is responsible.
+"hidden" is the same without the overlay, "idle" has no source, "open" has the settings window
+open, "neon" has the theme with the most work: if memory grows, the difference between them
+tells where. Needs psutil. The web views are separate processes, so they are counted too.
+On macOS they are not children of the app, but the system knows who is responsible.
 """
 
 import ctypes, json, os, platform, re, subprocess, sys, tempfile, time
@@ -29,12 +30,13 @@ def webkit():
 config = tempfile.mkdtemp()
 with open(os.path.join(config, "settings.json"), "w") as file:
     source = None if variant == "idle" else {"kind": "simulator", "scenario": "rest"}
-    json.dump({"source": source, "onboarded": True, "overlay": {"visible": variant != "hidden"}}, file)
+    looks = {"overlay": {"theme": "neon" if variant == "neon" else "heart"}}
+    json.dump({"source": source, "onboarded": True, "overlay": {"visible": variant != "hidden"}, "looks": looks}, file)
 # On macOS only the administrator sees the memory of others, but the app itself runs as usual.
 owner = os.environ.get("SUDO_USER")
 if owner:
     subprocess.run(["chown", "-R", owner, config], check=True)
-app = subprocess.Popen([program, "--hidden"], env={**os.environ, "HEARTDECK_CONFIG_DIR": config}, user=owner)
+app = subprocess.Popen([program, *([] if variant == "open" else ["--hidden"])], env={**os.environ, "HEARTDECK_CONFIG_DIR": config}, user=owner)
 time.sleep(60)  # the start itself is not interesting
 
 
@@ -69,6 +71,17 @@ if platform.system() == "Darwin":
         everything = [(p.pid, p.name()) for p in psutil.process_iter() if "WebKit" in p.name()]
         app.terminate()
         sys.exit(f"expected two pages; the app is {app.pid}, all WebKit processes: {everything}")
+
+
+def pages():
+    """What the memory of the pages consists of. Two reports together show what has grown."""
+    for p in webkit():
+        if "WebContent" in p.name():
+            report = subprocess.run(["footprint", str(p.pid)], capture_output=True, text=True).stdout
+            print("\n".join(report.splitlines()[:25]), flush=True)
+
+
+pages()
 started, used, samples = time.time(), processor(), []
 while time.time() - started < minutes * 60:
     parts = memory()
@@ -81,4 +94,5 @@ elapsed = time.time() - started
 share = (processor() - used) / elapsed * 100
 print(f"RESULT memory: average {sum(samples) / len(samples):.0f} MB, first {samples[0]:.0f}, last {samples[-1]:.0f}, highest {max(samples):.0f}")
 print(f"RESULT processor: {share:.2f}% of one core, {share / psutil.cpu_count():.2f}% of the whole processor")
+pages()
 app.terminate()
