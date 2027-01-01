@@ -156,6 +156,13 @@ fn router(feed: Feed) -> Router {
             file(CSS, include_str!("../../../ui/overlay/overlay.css")),
         )
         .route(
+            "/font.woff2",
+            get(|| async {
+                let font: &[u8] = include_bytes!("../../../ui/overlay/font.woff2");
+                ([(header::CONTENT_TYPE, "font/woff2")], font)
+            }),
+        )
+        .route(
             "/overlay.js",
             file(JS, include_str!("../../../ui/overlay/overlay.js")),
         )
@@ -191,7 +198,7 @@ async fn guard(request: Request, next: Next) -> Response {
     }
     let host = request.headers()[header::HOST].to_str().unwrap_or_default();
     let policy = format!(
-        "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; worker-src 'self'; \
+        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; worker-src 'self'; \
          connect-src 'self' ws://{host}; frame-ancestors 'none'"
     );
     let mut response = next.run(request).await;
