@@ -43,26 +43,42 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
-  # The mod for Geometry Dash, one file for both systems. The actions of Geode have no versions.
+  # The mod for Geometry Dash, one file for both systems and for every version of the game. Each
+  # Geode works with one version of the game only. The actions of Geode have no versions.
   mod:
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-26-intel]
-    name: mod-${{ matrix.os }}
+        game:
+          - { gd: "2.2091", geode: 6.1.0 }
+          - { gd: "2.2081", geode: 5.11.2 }
+    name: mod-${{ matrix.game.gd }}-${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+      - shell: bash
+        working-directory: mods/geometry-dash
+        run: |
+          jq --arg gd "$GD" --arg geode "$GEODE" '.geode = $geode | .gd = {win: $gd, mac: $gd}' mod.json > new.json
+          mv new.json mod.json
+          cat mod.json
+        env:
+          GD: ${{ matrix.game.gd }}
+          GEODE: ${{ matrix.game.geode }}
       - id: mod
         uses: geode-sdk/build-geode-mod@dce36b35e1c3d9d8af92347760b12eba3caf4004
         with:
           path: mods/geometry-dash
-          sdk: v6.1.0
+          sdk: v${{ matrix.game.geode }}
           combine: true
+      # Files with the same name are put together in the next job.
+      - shell: bash
+        run: mv output/*.geode "output/heartdeck-geometry-dash-${{ matrix.game.gd }}.geode"
       - uses: actions/upload-artifact@v7
         with:
-          name: geode-part-${{ matrix.os }}
+          name: geode-part-${{ matrix.game.gd }}-${{ matrix.os }}
           path: ${{ steps.mod.outputs.build-output }}
           if-no-files-found: error
   mod-package:

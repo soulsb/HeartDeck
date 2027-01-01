@@ -101,7 +101,11 @@ private:
             })},
         });
         web::WebRequest request;
+#if GEODE_COMP_GD_VERSION >= 22090
         request.timeout(asp::Duration::fromSecs(3));
+#else
+        request.timeout(std::chrono::seconds(3));
+#endif
         request.bodyJSON(body);
         m_busy = true;
         async::spawn(
