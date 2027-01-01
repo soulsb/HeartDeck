@@ -14,6 +14,7 @@ function draw(tag, attributes = {}) {
 
 const number = new Intl.NumberFormat(LANG);
 const startTime = new Intl.DateTimeFormat(LANG, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+const timeOfDay = new Intl.DateTimeFormat(LANG, { hour: "2-digit", minute: "2-digit" });
 const pad = (n) => String(n).padStart(2, "0");
 
 /** 65 000 → "1:05", 3 900 000 → "1:05:00" */
@@ -186,25 +187,26 @@ function showSession(session) {
 
 const PART = 5;
 const peakOf = (parts) => parts.reduce((a, b) => (b.bpm > a.bpm ? b : a));
+const levelName = (level) => level.name || t("level.unnamed");
 /** "Attempts: 18 · completed" */
 const levelAbout = ({ attempts, best, completed }) =>
   [t("level.attempts").replace("{n}", number.format(attempts)), completed ? t("level.done") : best !== null && t("level.best").replace("{n}", best)]
     .filter(Boolean)
     .join(" · ");
-const showLevels = onceFor((levels) => {
-  $("levels").replaceChildren(
-    ...levels.map((level, i) => {
-      const { name, parts } = level;
-      const box = make("div", { className: "group padded" }, make("b", { textContent: name || t("level.unnamed") }), make("small", { textContent: levelAbout(level) }));
-      // Two pieces are not a way through a level yet.
-      if (parts.length > 2) {
-        const peak = peakOf(parts);
-        const text = t("level.peak").replace("{from}", peak.from).replace("{to}", peak.from + PART);
-        box.append(make("p", { textContent: `${text}: ${peak.bpm} ${t("bpm")}` }), levelChart(parts, peak));
-      }
-      return i ? box : make("div", {}, make("h3", { textContent: t("level.title") }), box);
-    }),
+/** A row that opens the page of the level. */
+function levelRow(level, open) {
+  const button = make(
+    "button",
+    { className: "item more" },
+    make("span", { className: "label", textContent: levelName(level) }),
+    make("span", { className: "quiet", textContent: levelAbout(level) }),
   );
+  button.addEventListener("click", open);
+  return make("li", {}, button);
+}
+const showLevels = onceFor((levels) => {
+  $("levels").hidden = levels.length === 0;
+  $("levels-list").replaceChildren(...levels.map((level) => levelRow(level, () => openLevel(shown, level.key, false))));
 });
 
 /** One column for every five percent. They do not start at zero, so the numbers are written out. */

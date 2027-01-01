@@ -410,6 +410,8 @@ pub struct Playing {
 /// All attempts at one level, practice left out.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Level {
+    /// Number and name, because names alone repeat.
+    pub key: String,
     pub name: String,
     pub attempts: u32,
     /// The farthest percent, if the level has percents.
@@ -417,6 +419,28 @@ pub struct Level {
     pub completed: bool,
     pub deaths: u32,
     pub parts: Vec<Part>,
+    /// Every attempt from the first to the last.
+    pub tries: Vec<Try>,
+}
+
+/// One attempt at a level.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Try {
+    /// Milliseconds from the start of the session.
+    pub at: u64,
+    /// The farthest percent, if the level has percents.
+    pub percent: Option<u8>,
+    /// Highest heart rate.
+    pub bpm: Option<u16>,
+    pub end: Option<End>,
+}
+
+/// How an attempt ended. Leaving the level is no end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum End {
+    Death,
+    Complete,
 }
 
 /// A piece of a level, [`PART`] percent long.
@@ -535,6 +559,8 @@ impl History {
         let mut levels = Levels::default();
         for (at, text) in lines.filter_map(|line| line.split_once(' ')) {
             let Ok(at) = at.parse() else { continue };
+            let fresh = |s: &&Sample| s.at <= at && at - s.at <= HOLD_MS;
+            let bpm = samples.last().filter(fresh).and_then(|s: &Sample| s.bpm);
             if let Some(name) = text.strip_prefix("@game") {
                 let name = name.trim();
                 if switches.last().is_some_and(|(_, last)| *last != name) {
@@ -542,16 +568,15 @@ impl History {
                 }
                 switches.push((at, name));
             } else if let Some(attempt) = text.strip_prefix("@try ") {
-                levels.attempt(attempt);
+                levels.attempt(attempt, at, bpm);
             } else if let Some(percent) = text.strip_prefix("@at ") {
-                let fresh = |s: &&Sample| s.at <= at && at - s.at <= HOLD_MS;
-                let bpm = samples.last().filter(fresh).and_then(|s: &Sample| s.bpm);
                 levels.reach(percent, bpm);
             } else if let Some((_, mark)) = MARKS.iter().find(|(name, _)| *name == text) {
                 marks.push((at, *mark));
                 levels.mark(*mark);
             } else if let Some(bpm) = parse_bpm(text) {
                 samples.push(Sample { at, bpm });
+                levels.beat(bpm);
             }
         }
         let stats = stats(&samples, max_hr).ok_or(io::ErrorKind::InvalidData)?;
@@ -605,7 +630,7 @@ struct Levels {
 struct Tries {
     /// Number and name.
     level: String,
-    attempts: u32,
+    tries: Vec<Try>,
     /// The percent reached last in this attempt.
     at: Option<u8>,
     best: Option<u8>,
@@ -620,7 +645,7 @@ fn part(percent: u8) -> usize {
 }
 
 impl Levels {
-    fn attempt(&mut self, text: &str) {
+    fn attempt(&mut self, text: &str, at: u64, bpm: Option<u16>) {
         self.now = None;
         let Some((attempt, level)) = text.split_once(' ') else {
             return;
@@ -633,7 +658,7 @@ impl Levels {
         let index = known.unwrap_or_else(|| {
             self.found.push(Tries {
                 level: level.into(),
-                attempts: 0,
+                tries: Vec::new(),
                 at: None,
                 best: None,
                 completed: false,
@@ -642,15 +667,35 @@ impl Levels {
             });
             self.found.len() - 1
         });
-        self.found[index].attempts += 1;
+        self.found[index].tries.push(Try {
+            at,
+            percent: None,
+            bpm,
+            end: None,
+        });
         self.found[index].at = None;
         self.now = Some(index);
+    }
+
+    /// The attempt that is not over yet.
+    fn running(&mut self) -> Option<&mut Try> {
+        let last = self.found[self.now?].tries.last_mut()?;
+        last.end.is_none().then_some(last)
+    }
+
+    fn beat(&mut self, bpm: Option<u16>) {
+        if let Some(running) = self.running() {
+            running.bpm = running.bpm.max(bpm);
+        }
     }
 
     fn reach(&mut self, percent: &str, bpm: Option<u16>) {
         let (Some(index), Ok(percent)) = (self.now, percent.parse::<u8>()) else {
             return;
         };
+        if let Some(running) = self.running() {
+            running.percent = running.percent.max(Some(percent));
+        }
         let tries = &mut self.found[index];
         tries.at = Some(percent);
         tries.best = tries.best.max(tries.at);
@@ -663,6 +708,14 @@ impl Levels {
 
     fn mark(&mut self, mark: Mark) {
         let Some(index) = self.now else { return };
+        let end = match mark {
+            Mark::Complete => Some(End::Complete),
+            Mark::Death => Some(End::Death),
+            _ => None,
+        };
+        if let (Some(_), Some(running)) = (end, self.running()) {
+            running.end = end;
+        }
         let tries = &mut self.found[index];
         match mark {
             Mark::Complete => tries.completed = true,
@@ -686,7 +739,7 @@ impl Levels {
         let name = |level: &str| level.split_once(' ').map_or("", |(_, name)| name).into();
         let percent = self.now.and_then(|index| self.found[index].at);
         self.found
-            .sort_by_key(|tries| std::cmp::Reverse(tries.attempts));
+            .sort_by_key(|tries| std::cmp::Reverse(tries.tries.len()));
         let playing = self.open.map(|(level, practice)| Playing {
             name: name(&level),
             level: self.found.iter().position(|tries| tries.level == level),
@@ -698,7 +751,9 @@ impl Levels {
             .into_iter()
             .map(|tries| Level {
                 name: name(&tries.level),
-                attempts: tries.attempts,
+                key: tries.level,
+                attempts: tries.tries.len() as u32,
+                tries: tries.tries,
                 best: tries.best,
                 completed: tries.completed,
                 deaths: tries.deaths,
@@ -1067,24 +1122,37 @@ mod tests {
             [Mark::Death, Mark::Complete, Mark::Death, Mark::Death]
         );
         let part = |from, bpm, deaths| Part { from, bpm, deaths };
+        let attempt = |at, percent, bpm, end| Try {
+            at,
+            percent,
+            bpm: Some(bpm),
+            end: Some(end),
+        };
         assert_eq!(
             session.levels,
             [
                 Level {
+                    key: hard.into(),
                     name: "Hard One".into(),
                     attempts: 2,
                     best: Some(100),
                     completed: true,
                     deaths: 1,
                     parts: vec![part(0, 140, 0), part(10, 120, 1), part(95, 150, 0)],
+                    tries: vec![
+                        attempt(9_500, Some(14), 140, End::Death),
+                        attempt(19_500, Some(100), 150, End::Complete),
+                    ],
                 },
                 Level {
+                    key: easy.into(),
                     name: String::new(),
                     attempts: 1,
                     best: None,
                     completed: false,
                     deaths: 1,
                     parts: vec![],
+                    tries: vec![attempt(29_500, None, 150, End::Death)],
                 },
             ]
         );

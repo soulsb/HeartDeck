@@ -22,6 +22,7 @@ function onceFor(draw) {
 const tabs = [...document.querySelectorAll("#tabs [role=tab]")];
 const pageOf = (tab) => tab.getAttribute("aria-controls");
 function openTab(id) {
+  closeLevel();
   // Survives the redraw after a change of the language.
   sessionStorage.setItem("tab", id);
   for (const tab of tabs) {

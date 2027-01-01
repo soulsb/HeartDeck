@@ -62,7 +62,7 @@
           </div>
 
           <div id="now" hidden>
-            <div id="now-level" class="group padded" hidden></div>
+            <div id="now-level" class="group" hidden></div>
             <h3 data-t="now.chart"></h3>
             <div class="group padded"><div id="now-chart" class="chart" tabindex="0"></div><p id="now-legend" class="legend"></p></div>
             <div id="now-others" hidden>
@@ -282,7 +282,10 @@
               <div><dt data-t="stats.time"></dt><dd id="stat-time"></dd></div>
             </dl>
             <div class="group padded"><div id="chart" class="chart" tabindex="0"></div><p id="legend" class="legend"></p></div>
-            <div id="levels"></div>
+            <div id="levels" hidden>
+              <h3 data-t="level.title"></h3>
+              <ul id="levels-list" class="group"></ul>
+            </div>
             <h3 data-t="stats.zones"></h3>
             <ul id="zones" class="group padded"></ul>
             <div class="actions">
@@ -315,6 +318,23 @@
             <ul id="sessions" class="group"></ul>
             <div class="actions"><button id="sessions-delete" class="link"></button></div>
           </div>
+        </section>
+
+        <section id="level" hidden>
+          <button id="level-back" class="link back" data-t="device.back"></button>
+          <h2 id="level-title"></h2>
+          <p id="level-about" class="quiet"></p>
+          <div class="group padded"><dl id="level-numbers" class="numbers"></dl></div>
+          <div id="level-far">
+            <h3 data-t="level.far"></h3>
+            <div id="level-far-chart" class="group padded"></div>
+          </div>
+          <div id="level-pulse">
+            <h3 data-t="level.chart"></h3>
+            <div id="level-pulse-chart" class="group padded"></div>
+          </div>
+          <h3 data-t="level.tries"></h3>
+          <ul id="level-tries" class="group"></ul>
         </section>
 
         <section id="options" role="tabpanel" aria-labelledby="tab-options">
@@ -446,6 +466,7 @@
     <script src="picture.js"></script>
     <script src="stats.js"></script>
     <script src="now.js"></script>
+    <script src="level.js"></script>
     <script src="extras.js"></script>
     <script src="screen.js"></script>
   </body>

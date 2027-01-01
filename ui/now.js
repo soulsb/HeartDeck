@@ -13,10 +13,11 @@ let chartAt = 0;
 
 /** Called when the tab is opened or left, the window is shown or closed, and after changes in the program. */
 function followNow() {
-  const on = windowShown && !$("pulse").hidden && app?.record && app.source?.kind === "bluetooth";
+  const open = !$("pulse").hidden || levelOpen?.live;
+  const on = windowShown && open && app?.record && app.source?.kind === "bluetooth";
   if (!on) {
     nowTimer = clearInterval(nowTimer) ?? null;
-    if (app && !$("pulse").hidden) setSession(null);
+    if (app && open) setSession(null);
   } else if (nowTimer === null) {
     nowTimer = setInterval(askNow, 1000);
     askNow();
@@ -32,6 +33,7 @@ function setSession(next) {
   session = next;
   if (changed) showPulse();
   if (session) showNow();
+  if (levelOpen?.live) updateLevel(session);
 }
 
 /** With a session the sensors take one row, and their list is a page of its own. */
@@ -100,8 +102,6 @@ function showNow() {
   drawChart($("now-chart"), session);
 }
 
-const levelName = (level) => level.name || t("level.unnamed");
-
 const showLevel = onceFor((playing, level) => {
   const box = $("now-level");
   box.hidden = !playing;
@@ -111,15 +111,20 @@ const showLevel = onceFor((playing, level) => {
   const best = level?.best ?? null;
   if (best !== null) rows.push(levelWay(playing.percent ?? 0, best, level.completed));
   if (level) {
-    const numbers = [[t("now.lost"), number.format(level.deaths)]];
-    if (level.parts.length > 2) {
-      const peak = peakOf(level.parts);
-      numbers.push([t("now.hottest"), `${peak.from}–${peak.from + PART}%`], [t("now.hottest_bpm"), peak.bpm]);
-    }
-    rows.push(make("dl", { className: "numbers" }, ...numbers.map(cell)));
-  }
-  box.replaceChildren(...rows);
+    rows.push(make("dl", { className: "numbers" }, ...levelNumbers(level).map(cell)));
+    const more = make("button", { className: "item more", textContent: t("now.all_tries") });
+    more.addEventListener("click", () => openLevel(session, level.key, true));
+    box.replaceChildren(make("div", { className: "inside" }, ...rows), more);
+  } else box.replaceChildren(make("div", { className: "inside" }, ...rows));
 });
+function levelNumbers({ deaths, parts }) {
+  const numbers = [[t("now.lost"), number.format(deaths)]];
+  if (parts.length > 2) {
+    const peak = peakOf(parts);
+    numbers.push([t("now.hottest"), `${peak.from}–${peak.from + PART}%`], [t("now.hottest_bpm"), peak.bpm]);
+  }
+  return numbers;
+}
 /** How far this attempt has come, and the best one of the session. */
 function levelWay(percent, best, completed) {
   const label = (text, at) => {
@@ -146,14 +151,7 @@ const showOthers = onceFor((levels, playing) => {
   $("now-others").hidden = levels.length === 0;
   $("now-others-title").textContent = t(playing ? "now.others" : "now.levels");
   $("now-others-list").replaceChildren(
-    ...levels.map((level) =>
-      make(
-        "li",
-        { className: "item" },
-        make("span", { className: "label", textContent: levelName(level) }),
-        make("span", { className: "quiet", textContent: levelAbout(level) }),
-      ),
-    ),
+    ...levels.map((level) => levelRow(level, () => openLevel(session, level.key, true))),
   );
 });
 

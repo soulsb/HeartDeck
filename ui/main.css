@@ -311,10 +311,12 @@ details li + li { margin-top: 8px; }
 .numbers dd { font-size: 22px; line-height: 1.3; font-weight: 650; white-space: nowrap; }
 .level-name + .numbers { margin-top: 12px; }
 #now-others-list { max-height: 264px; overflow: auto; }
-#now-others-list li + li { border-top: 1px solid var(--line); }
+:is(#now-others-list, #levels-list, #level-tries) li + li { border-top: 1px solid var(--line); }
+#now-level .inside { padding: 14px 16px; }
 #home-overlay [hidden] + .item { border-top: 0; }
 #sensors-icon { flex: none; width: 24px; height: 24px; color: var(--accent); }
-#sensors-open::after { content: "›"; color: var(--quiet); font-size: 20px; }
+.more:focus-visible { outline-offset: -3px; }
+:is(#sensors-open, .more)::after { content: "›"; margin-left: auto; color: var(--quiet); font-size: 20px; }
 #now { display: flex; flex-direction: column; }
 /* Kills and deaths stand where other games have the level. */
 #now-summary.first { order: -1; }
@@ -416,14 +418,21 @@ details li + li { margin-top: 8px; }
 .chart .round { stroke: var(--quiet); stroke-dasharray: 2 4; opacity: 0.6; }
 .mark { stroke: var(--text); stroke-width: 2; stroke-linecap: round; fill: none; }
 .mark.kill, .mark.tilt { fill: var(--text); stroke-width: 1; stroke-linejoin: round; }
-#levels b { display: block; }
-#levels p { margin: 8px 0 12px; }
 .columns { display: flex; align-items: flex-end; gap: 2px; height: 96px; border-bottom: 1px solid var(--line); }
 /* The whole height shows the number, not only the bar. */
 .column { display: flex; flex: 1; align-items: flex-end; height: 100%; }
 .column:hover { background: var(--control); }
 .column i { flex: 1; border-radius: 4px 4px 0 0; background: var(--accent); opacity: 0.45; }
 .column .peak { opacity: 1; }
+.dense .column { min-width: 0; }
+.dense { gap: 0; }
+.dense i { border-radius: 0; }
+.tries-chart { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; }
+.tries-chart .percents { grid-column: 2; }
+.scale { display: flex; flex-direction: column; justify-content: space-between; font-size: 11px; line-height: 1; text-align: right; color: var(--quiet); }
+#level-about { margin: 2px 0 14px; }
+#level-tries { max-height: 420px; overflow: auto; }
+#level-tries b { min-width: 76px; text-align: right; font-weight: 650; }
 .percents { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; color: var(--quiet); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 12.5px; color: var(--quiet); }
 .legend:empty, #session-games:empty { display: none; }
