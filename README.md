@@ -23,6 +23,7 @@ Your hands are shaking in a 1v3, and nobody can see it. HeartDeck shows your hea
 | 🎨 **In your style** | Four styles, any colors, or [make your own](docs/themes.md) |
 | 🔥 **When it gets hot** | A flash at a high heart rate and a heartbeat sound in your rhythm |
 | 🏆 **Challenge** | "Keep it below 110": a timer, a score and a penalty your viewers can see |
+| 🕹️ **Right now** | _In the next version._ The game you are playing on one page: heart rate, chart, level and attempts |
 | 📈 **After the match** | A chart of every session: where you were calm and where you were on fire. Separate for each game, with a picture ready to post |
 | 🎯 **Kills and deaths** | Marked on the chart in CS2, Dota 2 and League of Legends |
 | 🟦 **Geometry Dash** | _In the next version._ At which percent of a level your heart beats the fastest, with [our mod for Geode](mods/geometry-dash/README.md) |

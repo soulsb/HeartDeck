@@ -1,6 +1,6 @@
 "use strict";
 
-// The window itself, the "Heart rate" page with the sensors, and the "Stream" page.
+// The window itself, the "Now" page with the heart rate and the sensors, and the "Stream" page.
 
 const { core, event } = window.__TAURI__;
 const invoke = core.invoke;
@@ -33,6 +33,9 @@ function openTab(id) {
   $("content").scrollTop = 0;
   showDevice(null);
   showStats(id === "stats");
+  sensorsOpen = false;
+  followNow();
+  showPulse();
   previewHeart();
   showMini();
 }
@@ -111,7 +114,7 @@ const listFound = onceFor((found) => {
   );
 });
 
-/** Everything on the "Heart rate" page follows from the program, the sensor and the search. */
+/** Everything about the heart rate on the "Now" page follows from the program, the sensor and the search. */
 function showPulse() {
   if (!app) return;
   const { source, devices } = app;
@@ -159,10 +162,12 @@ function showPulse() {
   if ($("search-note").textContent !== note) $("search-note").textContent = note;
   $("found").querySelector(".spinner").hidden = !search.active;
   $("search-stop").hidden = !search.active;
+  layoutNow();
   updateDevice();
 }
 function showRate() {
   $("bpm").textContent = heart.bpm ?? "";
+  $("bpm-zone").textContent = heart.zone ? `${t("stats.zone")} ${heart.zone}` : "";
   // Not through a CSS variable: WebKit on macOS keeps some memory for every change of one.
   $("hero-heart").style.animationDuration = heart.bpm === null ? "" : `${60 / heart.bpm}s`;
   showMini();
@@ -178,9 +183,9 @@ let openDevice = null;
 const device = () => app?.devices.find((d) => d.id === openDevice);
 function showDevice(id) {
   openDevice = id;
-  $("hero").hidden = $("lists").hidden = id !== null;
   $("device").hidden = id === null;
-  if (id === null) return;
+  if (id === null) return showPulse();
+  layoutNow();
   $("device-alias").value = device().alias;
   $("device-alias").placeholder = device().name;
   $("content").scrollTop = 0;
@@ -270,7 +275,9 @@ function onApp(next) {
   $("look-shared").checked = app.look_shared;
   $("obs-look").hidden = app.look_shared;
   $("version").textContent = app.version;
+  followNow();
   showPulse();
+  if (session) showNow();
   onOptions(app);
   onExtras(app);
   $("phone-on").checked = app.phone.on;
@@ -319,7 +326,11 @@ addEventListener("DOMContentLoaded", async () => {
     onPhone(now.phone);
   };
   // The program sends nothing while the window is closed.
-  await listen("awake", (shown) => shown && catchUp());
+  await listen("awake", (shown) => {
+    windowShown = shown;
+    followNow();
+    if (shown) catchUp();
+  });
   await catchUp();
   await loadThemes();
 });

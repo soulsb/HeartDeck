@@ -57,6 +57,8 @@ An ordinary computer with a graphics card will show other numbers.
 
 ## Making a release
 
-1. Set the new version in `Cargo.toml`, update `Cargo.lock` with `cargo check`, describe what is new in `docs/release-notes.md`, and merge that.
+A pull request with new features also sets a new version in `Cargo.toml`, so that its builds can be told apart from the published one.
+
+1. Check that the version in `Cargo.toml` is a new one (after a change, `cargo check` updates `Cargo.lock`), describe what is new in `docs/release-notes.md`, and merge that.
 2. In GitHub open **Actions → release** and press **Run workflow**. It tests and builds everything and makes a **draft** release with the installers. Nobody sees it yet.
 3. Try the installers and press **Publish**. That also creates the tag, and installed copies tell their users about the new version.

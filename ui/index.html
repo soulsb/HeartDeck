@@ -50,17 +50,30 @@
         <section id="pulse" role="tabpanel" aria-labelledby="tab-pulse">
           <div id="hero">
             <svg id="hero-heart"><use href="#i-logo" /></svg>
-            <div id="reading" hidden><strong id="bpm"></strong><span data-t="bpm"></span></div>
+            <div id="reading" hidden><strong id="bpm"></strong><span data-t="bpm"></span><small id="bpm-zone"></small></div>
             <h2 id="status" role="status"></h2>
             <p id="hint"></p>
             <button id="system-settings" class="primary" hidden data-t="system_settings"></button>
+            <div id="now-game" hidden><h2 id="now-name"></h2><small id="now-played"></small></div>
             <div id="start" class="actions">
               <button id="search" class="primary" data-t="sensor_find"></button>
               <button id="demo-on" class="link" data-t="demo_on"></button>
             </div>
           </div>
 
+          <div id="now" hidden>
+            <div id="now-level" class="group padded" hidden></div>
+            <h3 data-t="now.chart"></h3>
+            <div class="group padded"><div id="now-chart" class="chart" tabindex="0"></div><p id="now-legend" class="legend"></p></div>
+            <div id="now-others" hidden>
+              <h3 id="now-others-title"></h3>
+              <ul id="now-others-list" class="group"></ul>
+            </div>
+            <div id="now-summary" class="group padded"><dl id="now-numbers" class="numbers"></dl></div>
+          </div>
+
           <div id="lists">
+            <button id="sensors-back" class="link back" hidden data-t="device.back"></button>
             <h3 id="devices-title" data-t="sensor_mine"></h3>
             <div class="group" id="devices">
               <ul id="known"></ul>
@@ -83,6 +96,10 @@
             </div>
 
             <div class="group extra" id="home-overlay">
+              <button class="item" id="sensors-open" hidden>
+                <svg id="sensors-icon"><use href="#i-heart" /></svg>
+                <span class="label"><span id="sensors-name"></span><small id="sensors-state"></small></span>
+              </button>
               <label class="item">
                 <span class="label" data-t="overlay_show"></span>
                 <input type="checkbox" class="switch overlay-show" />
@@ -90,8 +107,10 @@
             </div>
           </div>
 
+          <div class="actions" id="now-end"><button id="finish" class="link"></button></div>
+
           <div id="device" hidden>
-            <button id="device-back" class="link" data-t="device.back"></button>
+            <button id="device-back" class="link back" data-t="device.back"></button>
             <div class="empty">
               <svg id="device-icon"><use href="#i-heart" /></svg>
               <h2 id="device-title"></h2>
@@ -251,7 +270,7 @@
           <div id="no-sessions" class="empty">
             <svg><use href="#i-history" /></svg>
             <h2 data-t="stats.empty"></h2>
-            <p data-t="stats.empty_note"></p>
+            <p id="no-sessions-note"></p>
           </div>
           <div id="session" hidden>
             <h2 id="session-title"></h2>
@@ -262,7 +281,7 @@
               <div><dt data-t="stats.min"></dt><dd id="stat-min"></dd></div>
               <div><dt data-t="stats.time"></dt><dd id="stat-time"></dd></div>
             </dl>
-            <div class="group padded"><div id="chart" tabindex="0"></div><p id="legend"></p></div>
+            <div class="group padded"><div id="chart" class="chart" tabindex="0"></div><p id="legend" class="legend"></p></div>
             <div id="levels"></div>
             <h3 data-t="stats.zones"></h3>
             <ul id="zones" class="group padded"></ul>
@@ -426,6 +445,7 @@
     <script src="options.js"></script>
     <script src="picture.js"></script>
     <script src="stats.js"></script>
+    <script src="now.js"></script>
     <script src="extras.js"></script>
     <script src="screen.js"></script>
   </body>

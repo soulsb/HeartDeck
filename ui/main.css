@@ -172,7 +172,7 @@ button.sure { background: var(--danger); color: var(--on-danger); text-decoratio
 small button.link { padding: 0; }
 button.item { background: none; border-radius: 0; text-align: left; }
 button.item:hover { background: var(--control); }
-:is(button, input, select, a, summary):focus-visible, #chart:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+:is(button, input, select, a, summary):focus-visible, .chart:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
 .group > :is(button, summary):focus-visible { outline-offset: -3px; border-radius: 12px; }
 
 .switch {
@@ -281,8 +281,43 @@ details li + li { margin-top: 8px; }
 .add .label { color: var(--accent); font-weight: 600; }
 #device .empty { padding: 12px 0 24px; }
 #device .empty svg { color: var(--accent); }
-#device-back { margin-left: -12px; }
-#device-back::before { content: "‹"; margin-right: 6px; }
+.back { margin-left: -12px; }
+.back::before { content: "‹"; margin-right: 6px; }
+
+/* Now: with a session the heart rate moves to the top line and makes room. */
+#bpm-zone { display: none; }
+#now-game { margin-top: 18px; }
+.going.live #hero { flex-direction: row; gap: 16px; padding: 0 0 20px; text-align: left; }
+.going.live #hero-heart { flex: none; width: 62px; height: 60px; margin: 0; }
+.going.live #reading { display: grid; grid-template-columns: auto auto; column-gap: 14px; align-items: center; }
+.going.live #reading strong { grid-row: span 2; font-size: 76px; }
+.going.live #reading span { align-self: end; color: var(--text); font-size: 15px; font-weight: 600; line-height: 1.3; }
+.going.live #bpm-zone { display: block; align-self: start; font-size: 15px; line-height: 1.3; }
+.going.live :is(#status, #hint) { display: none; }
+.going.live #now-game { flex: 1; min-width: 0; margin: 0; text-align: right; overflow-wrap: anywhere; }
+#now-game small { font-size: 14px; }
+.level-name { display: flex; align-items: baseline; gap: 12px; }
+.level-name h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.level-name span { color: var(--quiet); }
+.way { position: relative; margin: 12px 0 14px; padding: 22px 0; }
+.way .track { position: relative; height: 12px; border-radius: 6px; background: var(--control); }
+.way i { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: var(--accent); }
+.way b { position: absolute; top: -4px; width: 3px; height: 20px; margin-left: -1.5px; border-radius: 2px; background: var(--text); }
+.way span { position: absolute; bottom: 0; transform: translateX(-50%); font-size: 12.5px; white-space: nowrap; color: var(--quiet); }
+.way .best { top: -3px; bottom: auto; }
+.numbers { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.numbers div + div { padding-left: 16px; border-left: 1px solid var(--line); }
+.numbers dt { font-size: 12.5px; color: var(--quiet); }
+.numbers dd { font-size: 22px; line-height: 1.3; font-weight: 650; white-space: nowrap; }
+.level-name + .numbers { margin-top: 12px; }
+#now-others-list { max-height: 264px; overflow: auto; }
+#now-others-list li + li { border-top: 1px solid var(--line); }
+#home-overlay [hidden] + .item { border-top: 0; }
+#sensors-icon { flex: none; width: 24px; height: 24px; color: var(--accent); }
+#sensors-open::after { content: "›"; color: var(--quiet); font-size: 20px; }
+#now { display: flex; flex-direction: column; }
+/* Kills and deaths stand where other games have the level. */
+#now-summary.first { order: -1; }
 
 /* Look */
 .preview { contain: strict; position: relative; height: 168px; margin-bottom: 14px; padding: 26px; border-radius: 14px; transition: background 0.2s; }
@@ -364,21 +399,21 @@ details li + li { margin-top: 8px; }
 .tiles dt { font-size: 12.5px; color: var(--quiet); }
 .tiles dd { font-size: 24px; line-height: 1.3; font-weight: 650; white-space: nowrap; }
 
-#chart { position: relative; min-height: 220px; }
-#chart svg { display: block; }
-#chart text { font-size: 11px; fill: var(--quiet); }
-#chart .band { opacity: 0.1; }
-#chart .grid { stroke: var(--line); }
-#chart .gap { fill: var(--card); opacity: 0.8; }
-#chart .pulse { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-#chart .cursor line { stroke: var(--quiet); }
-#chart .cursor circle { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
-#chart .tip {
+.chart { position: relative; min-height: 220px; }
+.chart svg { display: block; }
+.chart text { font-size: 11px; fill: var(--quiet); }
+.chart .band { opacity: 0.1; }
+.chart .grid { stroke: var(--line); }
+.chart .gap { fill: var(--card); opacity: 0.8; }
+.chart .pulse { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .cursor line { stroke: var(--quiet); }
+.chart .cursor circle { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.chart .tip {
   position: absolute; top: 0; padding: 3px 8px; font-size: 12px; white-space: nowrap; pointer-events: none;
   background: var(--card); border-radius: 6px; box-shadow: 0 1px 6px rgb(0 0 0 / 0.3);
 }
 
-#chart .round { stroke: var(--quiet); stroke-dasharray: 2 4; opacity: 0.6; }
+.chart .round { stroke: var(--quiet); stroke-dasharray: 2 4; opacity: 0.6; }
 .mark { stroke: var(--text); stroke-width: 2; stroke-linecap: round; fill: none; }
 .mark.kill, .mark.tilt { fill: var(--text); stroke-width: 1; stroke-linejoin: round; }
 #levels b { display: block; }
@@ -390,9 +425,9 @@ details li + li { margin-top: 8px; }
 .column i { flex: 1; border-radius: 4px 4px 0 0; background: var(--accent); opacity: 0.45; }
 .column .peak { opacity: 1; }
 .percents { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; color: var(--quiet); }
-#legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 12.5px; color: var(--quiet); }
-#legend:empty, #session-games:empty { display: none; }
-#legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 12.5px; color: var(--quiet); }
+.legend:empty, #session-games:empty { display: none; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
 #session-games { margin-top: 2px; color: var(--quiet); }
 #by-game { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 #by-game button { border-radius: 16px; }
@@ -450,6 +485,10 @@ details li + li { margin-top: 8px; }
   #mini { flex-direction: column; gap: 2px; padding: 8px 0; font-size: 14px; }
   #content { padding-inline: 18px; }
   .tiles { grid-template-columns: 1fr 1fr; }
+  .going.live #hero { flex-wrap: wrap; }
+  .going.live #now-game { flex-basis: 100%; text-align: left; }
+  #now-numbers { grid-auto-flow: row; grid-template-columns: 1fr 1fr; gap: 10px 0; }
+  #now-numbers div:nth-child(odd) { padding-left: 0; border: 0; }
   input[type="range"] { width: 160px; }
 }
 @media (prefers-reduced-motion: reduce) {

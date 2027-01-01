@@ -2,7 +2,8 @@
 
 // The "History" page: history of sessions, one of them in detail.
 
-const stats = { list: [], chosen: null, game: null, timer: null };
+// The session that is still going on is on the "Now" page.
+const stats = { list: [], going: false, chosen: null, game: null, timer: null };
 const SVG = "http://www.w3.org/2000/svg";
 
 function draw(tag, attributes = {}) {
@@ -29,16 +30,25 @@ function duration(ms) {
   return m ? `${m} ${t("stats.m")} ${s % 60} ${t("stats.s")}` : `${s} ${t("stats.s")}`;
 }
 
+/** 3 900 000 → "1 h 5 min" */
+function minutes(ms) {
+  const m = Math.floor(ms / 60_000);
+  return m < 60 ? `${m} ${t("stats.m")}` : `${Math.floor(m / 60)} ${t("stats.h")} ${m % 60} ${t("stats.m")}`;
+}
+
 /** Called when the tab is opened or left, and after every change of the settings. */
 function showStats(visible) {
   clearInterval(stats.timer);
   if (!visible) return;
   refreshStats();
-  stats.timer = setInterval(() => stats.list.some((s) => s.live) && refreshStats(), 5000);
+  stats.timer = setInterval(() => stats.going && refreshStats(), 5000);
 }
 
 async function refreshStats() {
-  stats.list = await invoke("list_sessions");
+  const all = await invoke("list_sessions");
+  stats.list = all.filter((s) => !s.live);
+  stats.going = all.length > stats.list.length;
+  $("no-sessions-note").textContent = t(stats.going ? "stats.empty_going" : "stats.empty_note");
   if (!stats.list.some((s) => s.id === stats.chosen)) stats.chosen = stats.list[0]?.id ?? null;
   $("no-sessions").hidden = stats.list.length > 0;
   $("history").hidden = stats.list.length === 0;
@@ -72,7 +82,7 @@ function listSessions() {
           { className: "label" },
           startTime.format(session.id),
           make("small", {
-            textContent: [session.live ? t("stats.live") : duration(stats.game ? measured_ms : duration_ms), names || (session.device && ownName(session.device))]
+            textContent: [duration(stats.game ? measured_ms : duration_ms), names || (session.device && ownName(session.device))]
               .filter(Boolean)
               .join(" · "),
           }),
@@ -126,8 +136,8 @@ function drawMark(kind, x, y) {
   }[kind];
   return draw("path", { d, class: `mark ${kind}` });
 }
-function showLegend(marks) {
-  $("legend").replaceChildren(
+function showLegend(box, marks) {
+  box.replaceChildren(
     ...MARKS.map((kind) => [kind, marks.filter(([, k]) => k === kind).length])
       .filter(([, count]) => count)
       .map(([kind, count]) => {
@@ -143,9 +153,9 @@ function showSession(session) {
   if (session.id !== shown?.id) $("picture").hidden = true;
   shown = session;
   $("session-games").textContent = session.games.map((g) => `${g.name} · ${duration(g.stats.measured_ms)}`).join(", ");
-  showLegend(session.marks);
+  showLegend($("legend"), session.marks);
   const { min, average, max, measured_ms, zones_ms } = session.stats;
-  $("session-title").textContent = startTime.format(session.id) + (session.live ? ` · ${t("stats.live")}` : "");
+  $("session-title").textContent = startTime.format(session.id);
   for (const [id, value] of Object.entries({ min, average, max })) $(`stat-${id}`).textContent = value;
   $("stat-time").textContent = duration(measured_ms);
 
@@ -168,24 +178,27 @@ function showSession(session) {
       );
     }),
   );
-  drawChart(session);
+  drawChart($("chart"), session);
   showLevels(session.levels ?? []);
 }
 
 // Levels of Geometry Dash
 
 const PART = 5;
+const peakOf = (parts) => parts.reduce((a, b) => (b.bpm > a.bpm ? b : a));
+/** "Attempts: 18 · completed" */
+const levelAbout = ({ attempts, best, completed }) =>
+  [t("level.attempts").replace("{n}", number.format(attempts)), completed ? t("level.done") : best !== null && t("level.best").replace("{n}", best)]
+    .filter(Boolean)
+    .join(" · ");
 const showLevels = onceFor((levels) => {
   $("levels").replaceChildren(
-    ...levels.map(({ name, attempts, best, completed, parts }, i) => {
-      const about = [
-        t("level.attempts").replace("{n}", number.format(attempts)),
-        completed ? t("level.done") : best !== null && t("level.best").replace("{n}", best),
-      ];
-      const box = make("div", { className: "group padded" }, make("b", { textContent: name || t("level.unnamed") }), make("small", { textContent: about.filter(Boolean).join(" · ") }));
+    ...levels.map((level, i) => {
+      const { name, parts } = level;
+      const box = make("div", { className: "group padded" }, make("b", { textContent: name || t("level.unnamed") }), make("small", { textContent: levelAbout(level) }));
       // Two pieces are not a way through a level yet.
       if (parts.length > 2) {
-        const peak = parts.reduce((a, b) => (b.bpm > a.bpm ? b : a));
+        const peak = peakOf(parts);
         const text = t("level.peak").replace("{from}", peak.from).replace("{to}", peak.from + PART);
         box.append(make("p", { textContent: `${text}: ${peak.bpm} ${t("bpm")}` }), levelChart(parts, peak));
       }
@@ -222,8 +235,7 @@ function levelChart(parts, peak) {
 const roundStep = (span, count, steps) => steps.find((step) => span / step <= count) ?? steps.at(-1);
 const TIME_STEPS = [10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800].map((s) => s * 1000);
 
-function drawChart({ segments, borders, marks, stats: { min, average, max, duration_ms } }) {
-  const box = $("chart");
+function drawChart(box, { segments, borders, marks, stats: { min, average, max, duration_ms } }) {
   const width = box.clientWidth;
   if (!width) return;
   const [height, left, right, top, bottom] = [220, 34, 52, 8, 22];
@@ -338,7 +350,7 @@ function drawChart({ segments, borders, marks, stats: { min, average, max, durat
   };
 }
 
-new ResizeObserver(() => shown && !$("session").hidden && drawChart(shown)).observe($("chart"));
+new ResizeObserver(() => shown && !$("session").hidden && drawChart($("chart"), shown)).observe($("chart"));
 
 const note = (text) => ($("stats-note").textContent = text);
 const failed = (error) => note(`${t("stats.failed")} ${error}`);

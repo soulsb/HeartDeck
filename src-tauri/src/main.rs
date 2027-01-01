@@ -238,6 +238,8 @@ fn main() {
             app::save_picture,
             app::list_sessions,
             app::get_session,
+            app::live_session,
+            app::finish_session,
             app::delete_session,
             app::delete_sessions,
             app::export_session,
