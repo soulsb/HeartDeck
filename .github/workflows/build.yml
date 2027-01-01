@@ -72,8 +72,6 @@ jobs:
         with:
           path: mods/geometry-dash
           sdk: v${{ matrix.game.geode }}
-          combine: true
-      # Files with the same name are put together in the next job.
       - shell: bash
         run: mv output/*.geode "output/heartdeck-geometry-dash-${{ matrix.game.gd }}.geode"
       - uses: actions/upload-artifact@v7
@@ -87,12 +85,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - id: mod
-        uses: geode-sdk/build-geode-mod/combine@dce36b35e1c3d9d8af92347760b12eba3caf4004
+      - uses: actions/download-artifact@v8
+        with:
+          path: parts
+          pattern: geode-part-*
+      - name: Put the files for Windows and macOS together
+        run: |
+          gh release download v4.0.2 --repo geode-sdk/cli --pattern '*-linux.zip' --output cli.zip
+          unzip -q cli.zip -d cli
+          chmod +x cli/geode
+          mkdir out
+          for gd in 2.2091 2.2081; do
+            file="heartdeck-geometry-dash-$gd.geode"
+            cp "parts/geode-part-$gd-windows-latest/$file" "out/$file"
+            cli/geode package merge "out/$file" "parts/geode-part-$gd-macos-26-intel/$file"
+            unzip -l "out/$file"
+            unzip -l "out/$file" | grep -q '\.dll' && unzip -l "out/$file" | grep -q '\.dylib'
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v7
         with:
           name: heartdeck-geometry-dash
-          path: ${{ steps.mod.outputs.build-output }}
+          path: out/*.geode
           if-no-files-found: error
 
   build:
