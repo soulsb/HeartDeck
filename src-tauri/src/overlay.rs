@@ -260,7 +260,9 @@ mod macos {
         let origin = (f64::from(position.0) / scale, f64::from(position.1) / scale);
         let start = NSEvent::mouseLocation();
         thread::spawn(move || {
-            while NSEvent::pressedMouseButtons() & 1 != 0 {
+            loop {
+                // Asked before the move, or the way since the last one is lost at the release.
+                let pressed = NSEvent::pressedMouseButtons() & 1 != 0;
                 let now = NSEvent::mouseLocation();
                 // The vertical axis of macOS points up.
                 let (dx, dy) = (now.x - start.x, start.y - now.y);
@@ -268,6 +270,9 @@ mod macos {
                     super::resize(&handle, (size.0 + dx, size.1 + dy));
                 } else {
                     let _ = window.set_position(LogicalPosition::new(origin.0 + dx, origin.1 + dy));
+                }
+                if !pressed {
+                    break;
                 }
                 thread::sleep(Duration::from_millis(8));
             }
