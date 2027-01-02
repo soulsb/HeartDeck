@@ -54,7 +54,7 @@ class SensorService : Service(), SensorEventListener {
             .setContentTitle(getString(R.string.sending))
             .setContentIntent(open)
             .setOngoing(true)
-            .setCategory(Notification.CATEGORY_WORKOUT)
+            .setCategory(Notification.CATEGORY_SERVICE)
             .build()
         when {
             Build.VERSION.SDK_INT >= 34 -> startForeground(
