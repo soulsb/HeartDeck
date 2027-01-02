@@ -4,9 +4,12 @@ on:
     branches: ["**"]
     paths:
       - "mobile/**"
-      - "crates/heartdeck-core/src/{bridge,phone}.rs"
+      - "crates/heartdeck-core/src/bridge.rs"
+      - "crates/heartdeck-core/src/phone.rs"
+      - "crates/heartdeck-core/examples/computer.rs"
       - "scripts/iphone.sh"
-      - "scripts/smoke/{android,iphone}.sh"
+      - "scripts/smoke/android.sh"
+      - "scripts/smoke/iphone.sh"
       - ".github/workflows/phones.yml"
   workflow_call:
     secrets:
@@ -18,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: apps-${{ github.workflow }}-${{ github.ref }}
+  group: phones-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: never
