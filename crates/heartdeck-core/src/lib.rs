@@ -1,7 +1,9 @@
 //! Everything in HeartDeck that does not need a window: decoding sensor packets,
 //! the simulator, the current heart rate state, themes, recorded sessions and the settings file.
 
+pub mod ant;
 pub mod ble;
+pub mod bridge;
 pub mod discord;
 pub mod effects;
 pub mod engine;
@@ -14,6 +16,7 @@ pub mod logfile;
 pub mod lol;
 pub mod people;
 pub mod phone;
+pub mod radios;
 pub mod roblox;
 pub mod run;
 pub mod server;

@@ -35,6 +35,10 @@ pub enum Status {
     BluetoothOff,
     NoAdapter,
     NoPermission,
+    /// The ANT+ receiver is not plugged in.
+    NoReceiver,
+    /// The ANT+ receiver has no driver or belongs to another program.
+    ReceiverBlocked,
     /// The device has no heart rate service.
     Unsupported,
 }
@@ -44,6 +48,10 @@ pub enum Status {
 pub enum SourceKind {
     Simulator,
     Bluetooth,
+    /// An ANT+ receiver of this computer.
+    Ant,
+    /// A phone or a watch with the HeartDeck app.
+    Phone,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]

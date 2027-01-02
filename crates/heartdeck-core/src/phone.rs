@@ -1,11 +1,12 @@
 //! The big screen for a phone or a TV in the same local network. Off until the user turns it on.
 //!
 //! This server is separate from [`crate::server`], which only this computer can reach. It has one
-//! page and one feed with a pulse in it, both behind a secret key that is a part of the link.
+//! page, one feed with a pulse in it and one that takes the pulse of a phone, all behind a secret key that is a part of the link.
 //! The connection is not encrypted: a phone does not trust certificates of a home computer.
 
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
+    sync::Arc,
     time::Duration,
 };
 
@@ -26,11 +27,12 @@ use tokio::{
     net::TcpListener,
     runtime::Handle,
     sync::watch,
-    time::{interval, sleep, timeout},
+    time::{interval, sleep, sleep_until, timeout, Instant},
 };
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::{
+    bridge::{Hub, Said, SILENCE},
     people::Person,
     run,
     settings::Language,
@@ -53,6 +55,8 @@ pub struct PhoneStatus {
     pub busy: bool,
     /// Connected phones.
     pub clients: usize,
+    /// Names of the phones and watches that send a heart rate here.
+    pub bridges: Vec<String>,
     /// One for every network the computer is in, the most likely one first.
     pub links: Vec<Link>,
 }
@@ -96,6 +100,8 @@ pub struct Outputs {
     pub workout: watch::Receiver<Option<workout::State>>,
     pub run: watch::Receiver<Option<run::Board>>,
     pub people: watch::Receiver<Vec<Person>>,
+    /// Takes the heart rate from phones.
+    pub hub: Arc<Hub>,
 }
 
 /// Stops when dropped or switched off.
@@ -322,6 +328,7 @@ fn router(feed: Feed) -> Router {
             ),
         )
         .route("/{key}/ws", get(stream))
+        .route("/{key}/bridge", get(bridge))
         .layer(middleware::from_fn_with_state(feed.clone(), guard))
         .with_state(feed)
 }
@@ -400,6 +407,67 @@ async fn stream(State(feed): State<Feed>, upgrade: WebSocketUpgrade) -> Response
         })
 }
 
+/// Takes the heart rate of a phone. See `docs/phone-protocol.md`.
+async fn bridge(State(feed): State<Feed>, upgrade: WebSocketUpgrade) -> Response {
+    upgrade
+        .max_message_size(1024)
+        .on_upgrade(move |socket| async move {
+            let hub = feed.outputs.hub.clone();
+            let tell = || feed.update(|s| s.bridges = hub.names().borrow().clone());
+            feed.stop
+                .run_until_cancelled(receive(socket, &hub, tell))
+                .await;
+            tell();
+        })
+}
+
+async fn receive(mut socket: WebSocket, hub: &Arc<Hub>, entered: impl Fn()) {
+    let first = timeout(SILENCE, said(&mut socket)).await;
+    let Ok(Some(Said::Hello(hello))) = first else {
+        return;
+    };
+    let Some(mut visit) = hub.enter(&hello) else {
+        return;
+    };
+    entered();
+    let mut repeat = interval(REPEAT);
+    let mut silence = Instant::now() + SILENCE;
+    loop {
+        tokio::select! {
+            said = said(&mut socket) => match said {
+                Some(said) if visit.hear(&said) => {
+                    silence = Instant::now() + SILENCE;
+                    continue;
+                }
+                _ => return,
+            },
+            // A phone that has left the network says no goodbye.
+            () = sleep_until(silence) => return,
+            _ = repeat.tick() => {}
+            () = visit.changed() => {}
+        }
+        let Ok(json) = serde_json::to_string(&visit.answer()) else {
+            return;
+        };
+        let sent = timeout(
+            Duration::from_secs(5),
+            socket.send(Message::Text(json.into())),
+        );
+        if !matches!(sent.await, Ok(Ok(()))) {
+            return;
+        }
+    }
+}
+
+/// The next thing a phone says. Nothing after the end or after something that is not ours.
+async fn said(socket: &mut WebSocket) -> Option<Said> {
+    match socket.recv().await?.ok()? {
+        Message::Text(text) => serde_json::from_str(&text).ok(),
+        Message::Ping(_) | Message::Pong(_) => Some(Said::Here),
+        Message::Binary(_) | Message::Close(_) => None,
+    }
+}
+
 /// Sends every change, and the current state again when nothing changes: a phone that has left
 /// the network gets no notice of that, only silence.
 async fn push(mut socket: WebSocket, mut outputs: Outputs) {
@@ -447,7 +515,7 @@ async fn push(mut socket: WebSocket, mut outputs: Outputs) {
 
 #[cfg(test)]
 mod tests {
-    use futures_util::StreamExt;
+    use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::{
         connect_async,
         tungstenite::{client::IntoClientRequest, Error as WsError},
@@ -455,6 +523,7 @@ mod tests {
 
     use super::*;
     use crate::{
+        ble::{Kind, LinkEvent, Radio},
         hrs::Measurement,
         state::Publisher,
         workout::{Plan, Workout},
@@ -469,6 +538,7 @@ mod tests {
         workout: Workout,
         run: watch::Sender<Option<run::Board>>,
         people: watch::Sender<Vec<Person>>,
+        hub: Arc<Hub>,
         port: u16,
     }
 
@@ -483,6 +553,7 @@ mod tests {
                 workout: Workout::default(),
                 run: watch::Sender::default(),
                 people: watch::Sender::default(),
+                hub: Arc::default(),
                 port: 0,
             };
             bench.start(KEY).await;
@@ -496,6 +567,7 @@ mod tests {
                 workout: self.workout.subscribe(),
                 run: self.run.subscribe(),
                 people: self.people.subscribe(),
+                hub: self.hub.clone(),
             };
             // Any free port, so that tests do not get in each other's way.
             self.phone.start(&Handle::current(), Some(0), key, outputs);
@@ -529,17 +601,17 @@ mod tests {
             (status, String::from_utf8_lossy(&body).into_owned())
         }
 
-        async fn socket(
-            &self,
-            key: &str,
-            origin: Option<&str>,
-        ) -> Result<
-            tokio_tungstenite::WebSocketStream<
-                tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-            >,
-            u16,
-        > {
-            let url = format!("ws://127.0.0.1:{}/{key}/ws", self.port);
+        /// The connection of the app.
+        async fn bridge(&self, key: &str) -> Result<Socket, u16> {
+            self.open(&format!("{key}/bridge"), None).await
+        }
+
+        async fn socket(&self, key: &str, origin: Option<&str>) -> Result<Socket, u16> {
+            self.open(&format!("{key}/ws"), origin).await
+        }
+
+        async fn open(&self, path: &str, origin: Option<&str>) -> Result<Socket, u16> {
+            let url = format!("ws://127.0.0.1:{}/{path}", self.port);
             let mut request = url.into_client_request().unwrap();
             if let Some(origin) = origin {
                 let origin = origin.parse().unwrap();
@@ -552,6 +624,10 @@ mod tests {
             }
         }
     }
+
+    type Socket = tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >;
 
     async fn next_json(
         socket: &mut (impl StreamExt<Item = Result<tokio_tungstenite::tungstenite::Message, WsError>>
@@ -650,6 +726,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn takes_the_pulse_of_a_phone() {
+        use tokio_tungstenite::tungstenite::Message;
+        let b = Bench::new().await;
+        assert_eq!(b.bridge("wrong").await.err(), Some(404));
+        let mut wishes = b.hub.wishes();
+        let mut app = b.bridge(KEY).await.unwrap();
+        let hello = r#"{"type":"hello","id":"a1b2c3d4","name":"Pixel"}"#;
+        app.send(Message::text(hello)).await.unwrap();
+        assert_eq!(next_json(&mut app).await["used"], false);
+        let status = b.wait(|s| !s.bridges.is_empty()).await;
+        assert_eq!((status.bridges, status.clients), (vec!["Pixel".into()], 0));
+
+        app.send(Message::text(r#"{"type":"use"}"#)).await.unwrap();
+        let wish = wishes.recv().await.unwrap();
+        b.hub.set_used(vec![wish.id.clone()]);
+        while next_json(&mut app).await["used"] == false {}
+        let mut link = b.hub.connect(&wish.id, Kind::Heart).await.unwrap();
+        app.send(Message::text(r#"{"type":"heart","bpm":88}"#))
+            .await
+            .unwrap();
+        let beat = timeout(Duration::from_secs(10), link.events.recv()).await;
+        assert_eq!(beat.unwrap(), Some(LinkEvent::Data(vec![0, 88])));
+
+        app.close(None).await.unwrap();
+        b.wait(|s| s.bridges.is_empty()).await;
+        // Somebody who does not introduce themselves is not listened to.
+        let mut rude = b.bridge(KEY).await.unwrap();
+        rude.send(Message::text(r#"{"type":"heart","bpm":88}"#))
+            .await
+            .unwrap();
+        let closed = async { while let Some(Ok(_)) = rude.next().await {} };
+        timeout(Duration::from_secs(10), closed).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn a_new_key_and_switching_off_disconnect_phones() {
         let mut b = Bench::new().await;
         let mut old = b.socket(KEY, None).await.unwrap();
@@ -684,6 +795,7 @@ mod tests {
             workout: Workout::default().subscribe(),
             run: watch::Sender::default().subscribe(),
             people: watch::Sender::default().subscribe(),
+            hub: Arc::default(),
         };
         let mut phone = Phone::default();
         phone.start(&Handle::current(), Some(0), "", outputs);

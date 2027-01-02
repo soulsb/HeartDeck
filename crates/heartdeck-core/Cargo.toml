@@ -15,6 +15,7 @@ futures-util = "0.3"
 getrandom = "0.4"
 if-addrs = "0.16"
 log = { version = "0.4", features = ["std"] }
+nusb = { version = "0.2", features = ["tokio"] }
 qrcodegen = "1.8"
 reqwest = { version = "0.13", default-features = false, features = ["form", "json", "native-tls"] }
 serde = { version = "1", features = ["derive"] }
