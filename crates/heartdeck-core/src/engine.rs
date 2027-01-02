@@ -1,7 +1,9 @@
-//! Runs exactly one heart rate source at a time and publishes its state.
+//! Runs the heart rate source of the user and publishes its state. Sensors of other people run
+//! next to it, each with a state of its own.
 
 use std::sync::Arc;
 
+use serde::Serialize;
 use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
 
@@ -12,13 +14,50 @@ use crate::{
     state::{HrState, Publisher, SourceKind, Status},
 };
 
+/// A sensor of somebody else.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Extra {
+    pub id: String,
+    pub source: Source,
+    /// Maximum heart rate of that person.
+    pub max_hr: u16,
+}
+
+/// What such a sensor says now.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Member {
+    pub id: String,
+    pub heart: HrState,
+}
+
+/// Bluetooth adapters hold about seven connections, and one is for the main sensor.
+pub const MOST_EXTRAS: usize = 5;
+
+/// One source at work.
+struct Job {
+    cancel: CancellationToken,
+    /// Cancelled when the source has let go of the sensor.
+    ended: CancellationToken,
+}
+
+struct Companion {
+    extra: Extra,
+    publisher: Publisher,
+    job: Job,
+}
+
 pub struct Engine {
     runtime: Handle,
     radio: Arc<dyn Radio>,
     publisher: Publisher,
     search: watch::Sender<Search>,
     searching: Option<JoinHandle<()>>,
-    running: Option<(CancellationToken, JoinHandle<()>)>,
+    source: Option<Source>,
+    running: Option<Job>,
+    companions: Vec<Companion>,
+    members: watch::Sender<Vec<Member>>,
+    /// Sources that were told to stop and may still hold a sensor.
+    leaving: Vec<CancellationToken>,
 }
 
 impl Engine {
@@ -29,7 +68,11 @@ impl Engine {
             publisher: Publisher::new(watch::Sender::new(HrState::default())),
             search: watch::Sender::new(Search::default()),
             searching: None,
+            source: None,
             running: None,
+            companions: Vec::new(),
+            members: watch::Sender::new(Vec::new()),
+            leaving: Vec::new(),
         }
     }
 
@@ -67,17 +110,127 @@ impl Engine {
     /// Replaces the current source. The old one is fully stopped before the new one starts,
     /// so its late packets cannot leak into the new state.
     pub fn set_source(&mut self, source: Option<Source>) {
-        let previous = self.running.take();
-        if let Some((cancel, _)) = &previous {
-            cancel.cancel();
+        if let Some(job) = self.running.take() {
+            self.stop(job);
         }
+        self.source.clone_from(&source);
         let publisher = self.publisher.clone();
-        let cancel = CancellationToken::new();
-        let token = cancel.clone();
+        self.running = Some(self.start(source, publisher));
+    }
+
+    /// Changes the main source and the others together, so that a sensor can go from one place to
+    /// the other.
+    pub fn switch(&mut self, source: Option<Source>, extras: Vec<Extra>) {
+        let old = match &self.source {
+            Some(Source::Bluetooth { id, .. }) => id.clone(),
+            _ => String::new(),
+        };
+        let free = extras.iter().filter(|extra| extra.id != old);
+        self.set_extras(free.cloned().collect());
+        self.set_source(source);
+        self.set_extras(extras);
+    }
+
+    /// The states of the other sensors, in the order they were given.
+    pub fn subscribe_members(&self) -> watch::Receiver<Vec<Member>> {
+        self.members.subscribe()
+    }
+
+    /// Runs these sensors next to the main one. Those that are running already are not disturbed.
+    pub fn set_extras(&mut self, mut extras: Vec<Extra>) {
+        extras.truncate(MOST_EXTRAS);
+        let mut old = std::mem::take(&mut self.companions);
+        let mut kept = Vec::new();
+        for extra in &extras {
+            let same = |c: &Companion| c.extra.id == extra.id && c.extra.source == extra.source;
+            if let Some(place) = old.iter().position(same) {
+                kept.push(old.swap_remove(place));
+            }
+        }
+        for gone in old {
+            self.stop(gone.job);
+        }
+        for extra in extras {
+            let place = kept.iter().position(|c| c.extra.id == extra.id);
+            let companion = match place {
+                Some(place) => {
+                    let mut companion = kept.swap_remove(place);
+                    if companion.extra.max_hr != extra.max_hr {
+                        companion.publisher.set_max_hr(extra.max_hr);
+                    }
+                    companion.extra = extra;
+                    companion
+                }
+                None => {
+                    let publisher = Publisher::new(watch::Sender::new(HrState::default()));
+                    publisher.set_max_hr(extra.max_hr);
+                    let job = self.start(Some(extra.source.clone()), publisher.clone());
+                    self.follow(&extra.id, &publisher, job.cancel.clone());
+                    Companion {
+                        extra,
+                        publisher,
+                        job,
+                    }
+                }
+            };
+            self.companions.push(companion);
+        }
+        let now: Vec<_> = self
+            .companions
+            .iter()
+            .map(|c| Member {
+                id: c.extra.id.clone(),
+                heart: c.publisher.subscribe().borrow().clone(),
+            })
+            .collect();
+        self.members.send_if_modified(|members| {
+            let changed = *members != now;
+            *members = now;
+            changed
+        });
+    }
+
+    /// Copies every state of one sensor into the common list.
+    fn follow(&self, id: &str, publisher: &Publisher, cancel: CancellationToken) {
+        let (id, members) = (id.to_string(), self.members.clone());
+        let mut heart = publisher.subscribe();
+        self.runtime
+            .spawn(cancel.run_until_cancelled_owned(async move {
+                while heart.changed().await.is_ok() {
+                    let now = heart.borrow_and_update().clone();
+                    members.send_if_modified(|members| {
+                        let mine = members.iter_mut().find(|m| m.id == id);
+                        mine.is_some_and(|member| {
+                            let changed = member.heart != now;
+                            member.heart = now;
+                            changed
+                        })
+                    });
+                }
+            }));
+    }
+
+    fn stop(&mut self, job: Job) {
+        job.cancel.cancel();
+        self.leaving.push(job.ended);
+    }
+
+    /// Waits until everything that was stopped before has let go: a sensor that changes its place
+    /// between the main one and the others can have only one connection.
+    fn start(&mut self, source: Option<Source>, publisher: Publisher) -> Job {
+        self.leaving.retain(|ended| !ended.is_cancelled());
+        let leaving = self.leaving.clone();
+        let job = Job {
+            cancel: CancellationToken::new(),
+            ended: CancellationToken::new(),
+        };
+        let token = job.cancel.clone();
+        let ended = job.ended.clone().drop_guard();
         let radio = self.radio.clone();
-        let task = self.runtime.spawn(async move {
-            if let Some((_, task)) = previous {
-                let _ = task.await;
+        self.runtime.spawn(async move {
+            let _ended = ended;
+            for other in leaving {
+                other.cancelled().await;
             }
             if token.is_cancelled() {
                 return;
@@ -94,7 +247,7 @@ impl Engine {
                 }
             }
         });
-        self.running = Some((cancel, task));
+        job
     }
 }
 
@@ -124,6 +277,48 @@ mod tests {
         rx.wait_for(|s| s.status == Status::Idle).await.unwrap();
         tokio::time::sleep(Duration::from_secs(5)).await;
         assert_eq!(rx.borrow().bpm, None);
+    }
+
+    fn simulated(id: &str, scenario: Scenario, max_hr: u16) -> Extra {
+        Extra {
+            id: id.into(),
+            source: Source::Simulator { scenario },
+            max_hr,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn four_simulators_at_once() {
+        let mut engine = Engine::new(Handle::current(), Arc::new(SystemRadio::default()));
+        let mut main = engine.subscribe();
+        let mut members = engine.subscribe_members();
+        engine.set_source(Some(Source::Simulator {
+            scenario: Scenario::Load,
+        }));
+        let (a, b, c) = (
+            simulated("a", Scenario::Rest, 200),
+            simulated("b", Scenario::Load, 200),
+            simulated("c", Scenario::Load, 170),
+        );
+        engine.set_extras(vec![a.clone(), b.clone(), c]);
+        main.wait_for(|s| s.bpm > Some(150)).await.unwrap();
+        let busy = |m: &Vec<Member>| m.len() == 3 && m[1].heart.bpm.is_some_and(|b| b > 162);
+        let now = members.wait_for(busy).await.unwrap().clone();
+        let ids: Vec<_> = now.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "c"]);
+        assert!(now[0].heart.bpm < Some(80));
+        // The same heart rate is another zone for another person.
+        assert_eq!((now[1].heart.zone, now[2].heart.zone), (Some(4), Some(5)));
+
+        // Taking one away leaves the others as they are.
+        engine.set_extras(vec![b, a]);
+        let now = members.borrow_and_update().clone();
+        assert_eq!((now.len(), now[0].id.as_str()), (2, "b"));
+        assert!(now[0].heart.bpm > Some(150));
+        engine.set_extras(Vec::new());
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(*members.borrow(), []);
+        assert!(main.borrow().bpm.is_some());
     }
 
     #[tokio::test(start_paused = true)]

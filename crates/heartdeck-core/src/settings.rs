@@ -27,6 +27,9 @@ pub enum Source {
     },
 }
 
+/// How many colors `ui/people.js` has.
+pub const COLORS: u8 = 6;
+
 /// A sensor of the user.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Device {
@@ -39,6 +42,15 @@ pub struct Device {
     /// `None` until the user picks one; the interface then guesses from the name.
     #[serde(default)]
     pub kind: Option<DeviceKind>,
+    /// Worn by somebody else and shown next to the main sensor.
+    #[serde(default)]
+    pub together: bool,
+    /// Number of a color in `ui/people.js`. `None` takes a free one.
+    #[serde(default)]
+    pub color: Option<u8>,
+    /// Age of that person, for their zones. `None` takes the zones of the user.
+    #[serde(default)]
+    pub age: Option<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,6 +224,9 @@ impl Settings {
                 name: name.clone(),
                 alias: String::new(),
                 kind: None,
+                together: false,
+                color: None,
+                age: None,
             }),
         }
     }
@@ -221,6 +236,31 @@ impl Settings {
         if let Some(device) = self.devices.iter_mut().find(|d| d.id == id) {
             device.alias = alias.trim().chars().take(40).collect();
             device.kind = kind;
+        }
+    }
+
+    /// Adds the sensor of another person.
+    pub fn add_friend(&mut self, id: &str, name: &str) {
+        if !self.devices.iter().any(|d| d.id == id) {
+            self.devices.push(Device {
+                id: id.into(),
+                name: name.into(),
+                alias: String::new(),
+                kind: None,
+                together: false,
+                color: None,
+                age: None,
+            });
+        }
+        self.share_device(id, true, None, None);
+    }
+
+    /// Changes whether and how the sensor is shown next to the main one.
+    pub fn share_device(&mut self, id: &str, together: bool, color: Option<u8>, age: Option<u8>) {
+        if let Some(device) = self.devices.iter_mut().find(|d| d.id == id) {
+            device.together = together;
+            device.color = color.filter(|color| *color < COLORS);
+            device.age = age.map(|age| age.clamp(5, 110));
         }
     }
 

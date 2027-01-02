@@ -44,6 +44,9 @@ type Seen = Arc<Mutex<HashMap<PeripheralId, Instant>>>;
 pub struct SystemRadio {
     adapter: AsyncMutex<Start>,
     scans: watch::Sender<usize>,
+    /// Connections that are being made. Some adapters connect badly while they scan, and another
+    /// sensor may be looked for at the same time.
+    connecting: watch::Sender<usize>,
     seen: Seen,
     /// The same failure repeats every second while there is no adapter; one line is enough.
     failure_logged: AtomicBool,
@@ -60,6 +63,7 @@ impl Default for SystemRadio {
         Self {
             adapter: AsyncMutex::new(Start::Not),
             scans: watch::Sender::new(0),
+            connecting: watch::Sender::new(0),
             seen: Seen::default(),
             failure_logged: AtomicBool::new(false),
         }
@@ -91,6 +95,7 @@ impl SystemRadio {
                 tokio::spawn(watch_adapter(
                     adapter.clone(),
                     self.scans.subscribe(),
+                    self.connecting.subscribe(),
                     self.seen.clone(),
                 ));
                 Ok(adapter)
@@ -173,6 +178,7 @@ impl Radio for SystemRadio {
     async fn connect(&self, id: &str) -> Result<Link, ConnectError> {
         let adapter = self.adapter().await.map_err(|_| ConnectError::Failed)?;
         let peripheral = self.find(id).await.ok_or(ConnectError::Failed)?;
+        let _quiet = ScanGuard::new(&self.connecting);
         let opened = open(&adapter, &peripheral).await;
         if opened.is_err() {
             let _ = timeout(GATT_TIMEOUT, peripheral.disconnect()).await;
@@ -182,7 +188,12 @@ impl Radio for SystemRadio {
 }
 
 /// Turns scanning on and off and remembers when each device was last heard.
-async fn watch_adapter(adapter: Adapter, mut scans: watch::Receiver<usize>, seen: Seen) {
+async fn watch_adapter(
+    adapter: Adapter,
+    mut scans: watch::Receiver<usize>,
+    mut connecting: watch::Receiver<usize>,
+    seen: Seen,
+) {
     // Windows drops the part of the advertisement that holds the name when a filter is set.
     let filter = if cfg!(target_os = "windows") {
         ScanFilter::default()
@@ -196,7 +207,8 @@ async fn watch_adapter(adapter: Adapter, mut scans: watch::Receiver<usize>, seen
     };
     let mut scanning = false;
     loop {
-        let wanted = *scans.borrow_and_update() > 0;
+        let quiet = *connecting.borrow_and_update() > 0;
+        let wanted = *scans.borrow_and_update() > 0 && !quiet;
         let mut retry = false;
         if wanted != scanning {
             let result = if wanted {
@@ -217,6 +229,12 @@ async fn watch_adapter(adapter: Adapter, mut scans: watch::Receiver<usize>, seen
         loop {
             tokio::select! {
                 changed = scans.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                    break;
+                }
+                changed = connecting.changed() => {
                     if changed.is_err() {
                         return;
                     }

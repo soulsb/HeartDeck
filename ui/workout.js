@@ -8,7 +8,7 @@ const RESTS = [15, 30, 45, 60, 90, 120, 180, 240, 300];
 const ROUNDS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30];
 const PARTS = ["warm_up_s", "work_s", "zone", "rest_s", "rounds"];
 /** 90 → "1 min 30 s", 120 → "2 min" */
-const span = (s) => (s % 60 ? duration(s * 1000) : minutes(s * 1000));
+const span = (s) => (s % 60 || !s ? duration(s * 1000) : minutes(s * 1000));
 
 /** The lowest heart rate of a zone, see zones.rs. */
 const zoneFrom = (zone, max) => Math.ceil((max * (50 + 10 * (zone - 1))) / 100);

@@ -57,6 +57,12 @@ const SYNC_EVERY_MS: u64 = 30_000;
 struct Header {
     v: u32,
     device: Option<String>,
+    /// Number of the sensor: two of the same model have one name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sensor: Option<String>,
+    /// Maximum heart rate of the person, if it is not the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max: Option<u16>,
 }
 
 /// Something that happened, shown on the chart.
@@ -111,6 +117,7 @@ struct Running {
     start: u64,
     file: File,
     device: Option<String>,
+    owner: Owner,
     last: Sample,
     /// The attempt that was written last.
     attempt: String,
@@ -119,8 +126,17 @@ struct Running {
     synced: u64,
 }
 
+/// Whose sensor is recorded.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Owner {
+    pub sensor: Option<String>,
+    /// `None` for the user, whose maximum is in the settings and may be corrected later.
+    pub max_hr: Option<u16>,
+}
+
 pub struct Recorder {
     dir: PathBuf,
+    owner: Owner,
     enabled: bool,
     running: Option<Running>,
     /// The game that is played now.
@@ -133,11 +149,20 @@ impl Recorder {
     pub fn new(dir: PathBuf, enabled: bool) -> Self {
         Self {
             dir,
+            owner: Owner::default(),
             enabled,
             running: None,
             game: None,
             failed: false,
         }
+    }
+
+    /// Another sensor starts a session of its own.
+    pub fn set_owner(&mut self, owner: Owner) {
+        if self.owner.sensor != owner.sensor {
+            self.finish();
+        }
+        self.owner = owner;
     }
 
     pub fn set_enabled(&mut self, enabled: bool) {
@@ -150,7 +175,9 @@ impl Recorder {
     /// Takes every new state. The error is reported once per problem.
     pub fn feed(&mut self, state: &HrState) -> io::Result<()> {
         let real = state.source == Some(SourceKind::Bluetooth);
-        let same_device = |r: &Running| real && r.device == state.device;
+        let owner = &self.owner;
+        let same_device =
+            |r: &Running| real && r.device == state.device && r.owner.sensor == owner.sensor;
         if !self.running.as_ref().is_some_and(same_device) {
             self.finish();
             if !real {
@@ -251,9 +278,10 @@ impl Recorder {
         let running = match &mut self.running {
             Some(running) => running,
             None if state.bpm.is_none() => return Ok(()),
-            None => self
-                .running
-                .insert(create(&self.dir, state, self.game.as_deref())?),
+            None => {
+                self.running
+                    .insert(create(&self.dir, state, &self.owner, self.game.as_deref())?)
+            }
         };
         // The clock of the computer may be set back in the middle of a session.
         let at = now.saturating_sub(running.start).max(running.last.at);
@@ -302,13 +330,24 @@ impl Recorder {
         History {
             dir: self.dir.clone(),
             live: self.live(now),
+            others: Vec::new(),
         }
     }
 
-    pub fn delete(&mut self, id: u64) -> io::Result<()> {
+    /// Lets go of the session if it is this one, because its file is about to be deleted.
+    pub fn forget(&mut self, id: u64) {
         if self.running.as_ref().is_some_and(|r| r.start == id) {
             self.running = None;
         }
+    }
+
+    /// Lets go of any session.
+    pub fn forget_all(&mut self) {
+        self.running = None;
+    }
+
+    pub fn delete(&mut self, id: u64) -> io::Result<()> {
+        self.forget(id);
         fs::remove_file(path(&self.dir, id))
     }
 
@@ -346,16 +385,22 @@ fn game_line(game: Option<&str>) -> String {
     format!("@game {}", game.unwrap_or_default())
 }
 
-fn create(dir: &Path, state: &HrState, game: Option<&str>) -> io::Result<Running> {
+fn create(dir: &Path, state: &HrState, owner: &Owner, game: Option<&str>) -> io::Result<Running> {
     fs::create_dir_all(dir)?;
-    let start = state.updated_at;
-    let mut file = OpenOptions::new()
-        .create_new(true)
-        .append(true)
-        .open(path(dir, start))?;
+    let mut start = state.updated_at;
+    let mut file = loop {
+        let mut options = OpenOptions::new();
+        match options.create_new(true).append(true).open(path(dir, start)) {
+            // Two sensors may begin in the same millisecond.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => start += 1,
+            result => break result?,
+        }
+    };
     let header = Header {
         v: 1,
         device: state.device.clone(),
+        sensor: owner.sensor.clone(),
+        max: owner.max_hr,
     };
     let mut head = format!("{}\n", serde_json::to_string(&header)?);
     if game.is_some() {
@@ -366,6 +411,7 @@ fn create(dir: &Path, state: &HrState, game: Option<&str>) -> io::Result<Running
         start,
         file,
         device: state.device.clone(),
+        owner: owner.clone(),
         last: Sample { at: 0, bpm: None },
         attempt: String::new(),
         pulse: 0,
@@ -390,6 +436,7 @@ pub struct SessionInfo {
     /// Start in Unix milliseconds.
     pub id: u64,
     pub device: Option<String>,
+    pub sensor: Option<String>,
     /// Still being recorded.
     pub live: bool,
     pub stats: Stats,
@@ -484,6 +531,7 @@ pub const PART: u8 = 5;
 /// One file as it was read.
 struct Record {
     info: SessionInfo,
+    max_hr: u16,
     samples: Vec<Sample>,
     marks: Vec<(u64, Mark)>,
     plays: Vec<(u64, u64, String)>,
@@ -498,9 +546,17 @@ struct Record {
 pub struct History {
     dir: PathBuf,
     live: Option<u64>,
+    /// Sessions of other people that are going on.
+    others: Vec<u64>,
 }
 
 impl History {
+    /// Takes in what another recorder is writing.
+    pub fn with(mut self, other: &Recorder) -> Self {
+        self.others.extend(other.history().live);
+        self
+    }
+
     /// Newest first. A file that cannot be read is skipped.
     pub fn list(&self, max_hr: u16) -> Vec<SessionInfo> {
         let mut ids = ids(&self.dir);
@@ -514,6 +570,7 @@ impl History {
     pub fn details(&self, id: u64, max_hr: u16, points: u64) -> io::Result<SessionDetails> {
         let Record {
             info,
+            max_hr,
             samples,
             marks,
             plays,
@@ -555,7 +612,9 @@ impl History {
     where
         Z::Offset: std::fmt::Display,
     {
-        let samples = self.read(id, max_hr)?.samples;
+        let Record {
+            samples, max_hr, ..
+        } = self.read(id, max_hr)?;
         // Excel splits columns by the separator of the system language and needs the byte
         // order mark to read anything but Latin letters.
         let (separator, titles) = if russian {
@@ -585,7 +644,7 @@ impl History {
     /// The whole session as a FIT file, which Strava, Garmin Connect and others read.
     pub fn fit(&self, id: u64, max_hr: u16, sport: Sport) -> io::Result<Vec<u8>> {
         let record = self.read(id, max_hr)?;
-        let samples = &record.samples;
+        let (samples, max_hr) = (&record.samples, record.max_hr);
         let summary = |from: u64, to: u64| {
             let inside = |s: &&Sample| (from..to).contains(&s.at);
             let part: Vec<_> = samples.iter().filter(inside).copied().collect();
@@ -643,6 +702,7 @@ impl History {
         let whole = text.rsplit_once('\n').map_or("", |(whole, _)| whole);
         let mut lines = whole.lines();
         let header: Header = serde_json::from_str(lines.next().unwrap_or_default())?;
+        let max_hr = header.max.unwrap_or(max_hr);
         let (mut samples, mut marks, mut switches) = (Vec::new(), Vec::new(), Vec::new());
         let mut levels = Levels::default();
         let mut efforts: Vec<Effort> = Vec::new();
@@ -694,13 +754,15 @@ impl History {
         let info = SessionInfo {
             id,
             device: header.device,
-            live: self.live == Some(id),
+            sensor: header.sensor,
+            live: self.live == Some(id) || self.others.contains(&id),
             stats,
             games: games(&samples, &plays, max_hr),
         };
         let (levels, playing) = levels.done();
         Ok(Record {
             info,
+            max_hr,
             samples,
             marks,
             plays,
@@ -1023,6 +1085,37 @@ mod tests {
         let list = history.list(200);
         assert_eq!(list.len(), 1);
         history.details(list[0].id, 200, 1000).unwrap()
+    }
+
+    #[test]
+    fn two_people_have_a_session_each() {
+        let (_dir, mut mine) = recorder();
+        let mut friend = Recorder::new(mine.dir.clone(), true);
+        friend.set_owner(Owner {
+            sensor: Some("AA:2".into()),
+            max_hr: Some(160),
+        });
+        for second in 0..60 {
+            // Both start in the same millisecond, and both sensors are of the same model.
+            mine.feed(&state(second * 1000, 100)).unwrap();
+            friend.feed(&state(second * 1000, 150)).unwrap();
+        }
+        let list = mine.history().with(&friend).list(200);
+        let found: Vec<_> = list
+            .iter()
+            .map(|s| {
+                (
+                    s.stats.average,
+                    s.sensor.as_deref(),
+                    s.stats.zones_ms[4] > 0,
+                )
+            })
+            .collect();
+        // 150 is the last zone only for the friend.
+        assert_eq!(found, [(150, Some("AA:2"), true), (100, None, false)]);
+        mine.finish();
+        friend.finish();
+        assert_eq!(mine.history().list(200).len(), 2);
     }
 
     #[test]

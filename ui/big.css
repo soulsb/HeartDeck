@@ -67,6 +67,26 @@ p, h1, ol { margin: 0; padding: 0; }
 .working #status { font-size: min(8vw, 9vh); }
 #zones .target { outline: min(1vw, 0.8vh) solid #10131a; outline-offset: min(0.8vw, 0.6vh); }
 
+/* Several people: a tile for each, in their color, with the zone below. */
+#people { position: absolute; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); display: grid; gap: 1.2vmin; margin: 0; padding: 1.2vmin; list-style: none; grid-auto-rows: 1fr; }
+.working #people { top: calc(env(safe-area-inset-top) + 34vh); }
+#people li { container-type: size; display: flex; flex-direction: column; min-width: 0; border-radius: 2.5vmin; overflow: hidden; background: #1d222d; text-align: center; }
+#people h2 { margin: 0; padding: 0 0.5em; color: #10131a; font-size: 5vmin; font-size: min(15cqh, 11cqw); line-height: 1.35; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#people strong { flex: 1; display: grid; place-items: center; font-size: 15vmin; font-size: min(62cqh, 46cqw); line-height: 0.8; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+#people p { overflow: hidden; padding: 0 0.4em; font-size: 4vmin; font-size: min(13cqh, 8.5cqw); line-height: 1.5; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
+#people [data-zone] p { color: #10131a; }
+#people [data-zone="1"] p { background: #37a7ff; }
+#people [data-zone="2"] p { background: #2fe0b0; }
+#people [data-zone="3"] p { background: #ffe04a; }
+#people [data-zone="4"] p { background: #ff9330; }
+#people [data-zone="5"] p { background: #ff3b6b; }
+#people:is([data-count="5"], [data-count="6"]) { grid-template-columns: 1fr 1fr; }
+@media (orientation: landscape) {
+  #people { grid-template-columns: 1fr 1fr; }
+  #people[data-count="1"] { grid-template-columns: 1fr; }
+  #people:is([data-count="3"], [data-count="5"], [data-count="6"]) { grid-template-columns: 1fr 1fr 1fr; }
+}
+
 #quiet { padding: 6vw; }
 #status { font-size: min(9vw, 14vh); line-height: 1.15; font-weight: 700; }
 #hint { max-width: 26em; margin-top: 0.8em; font-size: min(4.6vw, 6vh); line-height: 1.35; opacity: 0.75; }

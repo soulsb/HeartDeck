@@ -59,6 +59,12 @@ async function refreshStats() {
   if (session) showSession(session);
 }
 
+/** Whose session it is: the name the user gave to the sensor. */
+function sensorOf({ sensor, device }) {
+  const known = app?.devices.find((d) => d.id === sensor);
+  return known ? nameOf(known) : device && ownName(device);
+}
+
 let shownSessions = "";
 function listSessions() {
   const games = [...new Set(stats.list.flatMap((s) => s.games.map((g) => g.name)))];
@@ -83,7 +89,7 @@ function listSessions() {
           { className: "label" },
           startTime.format(session.id),
           make("small", {
-            textContent: [duration(stats.game ? measured_ms : duration_ms), names || (session.device && ownName(session.device))]
+            textContent: [duration(stats.game ? measured_ms : duration_ms), names || sensorOf(session)]
               .filter(Boolean)
               .join(" · "),
           }),

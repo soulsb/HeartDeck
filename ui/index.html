@@ -61,6 +61,11 @@
             </div>
           </div>
 
+          <div id="people" hidden>
+            <h3 data-t="people.title"></h3>
+            <ul id="people-list" class="group"></ul>
+          </div>
+
           <div id="now" hidden>
             <div id="now-level" class="group" hidden></div>
             <h3 data-t="now.chart"></h3>
@@ -127,6 +132,11 @@
                 </select>
               </label>
               <div class="item" id="device-battery-row"><span class="label" data-t="battery"></span><span id="device-battery"></span></div>
+            </div>
+            <div class="group" id="device-people">
+              <label class="item" id="device-together-row"><span class="label"><span data-t="people.on"></span><small id="device-together-note"></small></span><input type="checkbox" class="switch" id="device-together" /></label>
+              <div class="item" id="device-color-row"><span class="label" data-t="people.color"></span><div class="swatches" id="device-colors" role="radiogroup"></div></div>
+              <label class="item" id="device-age-row"><span class="label"><span data-t="people.age"></span><small data-t="people.age_note"></small></span><input type="number" id="device-age" min="5" max="110" /></label>
             </div>
             <h3 data-t="device.tip"></h3>
             <p id="device-tip" class="group padded"></p>
@@ -491,6 +501,7 @@
 
     <script src="i18n.js"></script>
     <script src="tools.js"></script>
+    <script src="people.js"></script>
     <script src="overlay/stage.js"></script>
     <script src="look.js"></script>
     <script src="main.js"></script>

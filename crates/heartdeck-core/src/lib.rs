@@ -12,6 +12,7 @@ pub mod gsi;
 pub mod hrs;
 pub mod logfile;
 pub mod lol;
+pub mod people;
 pub mod phone;
 pub mod roblox;
 pub mod server;

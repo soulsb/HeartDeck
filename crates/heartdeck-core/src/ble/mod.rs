@@ -77,7 +77,7 @@ pub enum ConnectError {
     Unsupported,
 }
 
-/// The radio scans while at least one of these exists.
+/// Counts users: the radio scans while at least one of these exists.
 pub struct ScanGuard(watch::Sender<usize>);
 
 impl ScanGuard {

@@ -30,7 +30,9 @@ Your hands are shaking in a 1v3, and nobody can see it. HeartDeck shows your hea
 | 🧱 **Roblox** | _In the next version._ Every experience has a heart rate of its own |
 | ⌚ **With your sensor** | Chest straps, armbands and watches with Bluetooth |
 | 📱 **On your phone** | _In the next version._ A second screen next to your monitor: point the camera at a code, nothing to install |
-| 🏃 **At a workout** | _In the next version._ Your heart rate and the color of its zone on the whole screen, seen from across the room |
+| 🏃 **At a workout** | _In the next version._ Your heart rate and the color of its zone on the whole screen. An interval timer signals when you leave the zone and measures how fast you recover |
+| 👥 **With friends** | _In the next version._ Up to six sensors at once, each with a name, a color and a history of its own |
+| 🚴 **For Strava and Garmin** | _In the next version._ Save a workout as a file and upload it yourself |
 | 🔒 **Only yours** | Your heart rate stays on your computer unless you turn on the phone screen or the VRChat avatar |
 
 <table>
@@ -82,9 +84,15 @@ Choose *borderless* or *windowed* mode in the graphics settings of the game. In 
 
 Connect the phone to the same Wi-Fi as the computer. In HeartDeck open **Big screen**, turn on **On your phone** and point the camera at the code. If the system asks about network access, allow it.
 
-The link opens only your heart rate, and only in your local network. It has a secret key in it, so do not show the code on a stream. **New link** disconnects everybody who has the old one. The connection is not encrypted, so better leave this off in a Wi-Fi network that is not yours.
+The link opens only your heart rate, the workout timer and the names you gave to your friends’ sensors, and only in your local network. It has a secret key in it, so do not show the code on a stream. **New link** disconnects everybody who has the old one. The connection is not encrypted, so better leave this off in a Wi-Fi network that is not yours.
 
 On an iPhone you can get rid of the browser bars: **Share → Add to Home Screen**.
+</details>
+
+<details>
+<summary><b>How do I show a friend’s heart rate next to mine?</b></summary>
+
+Connect your own sensor, then press **Add a sensor** and **Add a friend** next to theirs. The name, the color and the age for the zones are on the page of that sensor (the **i** button). Everybody is on the "Now" page and on the big screen; the game and OBS show only your heart rate.
 </details>
 
 <details>

@@ -14,6 +14,7 @@ use std::{
 
 use app::App;
 use heartdeck_core::{
+    engine::Member,
     games::{self, Playing},
     geometry_dash, gsi,
     logfile::LogFile,
@@ -104,6 +105,20 @@ impl Experiences {
             }
         }
     }
+}
+
+/// Keeps the sessions of other people and shows them.
+fn follow_members(handle: &AppHandle, mut members: watch::Receiver<Vec<Member>>) {
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        while members.changed().await.is_ok() {
+            let now = members.borrow_and_update().clone();
+            let app = handle.state::<App>();
+            app.record_members(&now);
+            app.show_people();
+            app.send(&handle, "members", now);
+        }
+    });
 }
 
 /// The clock of the workout. Exact enough for a countdown, and rare when there is nothing to count.
@@ -208,6 +223,8 @@ fn main() {
             app::set_source,
             app::search_sensors,
             app::describe_device,
+            app::share_device,
+            app::add_friend,
             app::forget_device,
             app::open_bluetooth_settings,
             app::set_look,
@@ -298,6 +315,8 @@ fn main() {
             let views = state.subscribe_views();
             let show = state.director().subscribe();
             let workout = state.workout().subscribe();
+            let members = state.engine().subscribe_members();
+            let people = state.subscribe_people();
             let twitch = state.subscribe_twitch();
             tauri_app.manage(state);
 
@@ -315,7 +334,7 @@ fn main() {
                 tray::show_main(handle);
             }
 
-            handle.state::<App>().engine().set_source(settings.source);
+            handle.state::<App>().apply_sources(true);
             handle.state::<App>().start_server(settings.port, None);
             forward(handle, "heart", heart, {
                 let last = Mutex::new(Status::Idle);
@@ -323,6 +342,7 @@ fn main() {
                     let app = handle.state::<App>();
                     app.record(state);
                     app.step();
+                    app.show_people();
                     let mut last = last.lock().unwrap();
                     if *last != state.status {
                         log::info!("sensor: {:?}, was {last:?}", state.status);
@@ -335,6 +355,8 @@ fn main() {
             forward(handle, "show", show, |_, _| {});
             forward(handle, "workout", workout, |_, _| {});
             follow_workout(handle);
+            forward(handle, "people", people, |_, _| {});
+            follow_members(handle, members);
             forward(handle, "twitch", twitch, |handle, status| {
                 handle.state::<App>().after_twitch(handle, status)
             });
@@ -383,7 +405,7 @@ fn main() {
         .run(|handle, event| match event {
             RunEvent::ExitRequested { .. } => {
                 handle.state::<App>().save_geometry(handle);
-                handle.state::<App>().recorder().finish();
+                handle.state::<App>().finish_sessions();
             }
             // A click on the icon in the Dock.
             #[cfg(target_os = "macos")]

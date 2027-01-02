@@ -8,6 +8,7 @@ const SILENCE_MS = 8000;
 
 /** `null` means that there is no connection to the program. */
 function show(state) {
+  if (crowd) return;
   const bpm = state?.bpm ?? null;
   const live = bpm !== null;
   $("live").hidden = !live;
@@ -30,6 +31,46 @@ function show(state) {
   if (live) document.body.dataset.zone = zone;
   else delete document.body.dataset.zone;
   for (const [i, node] of [...$("zones").children].entries()) node.classList.toggle("now", String(i + 1) === zone);
+}
+
+// Several people at once
+
+/** While there are several, they have the whole screen. */
+let crowd = false;
+let crowdKey = "";
+function showPeople(people) {
+  if (crowd !== people.length > 0) {
+    crowd = !crowd;
+    document.body.classList.toggle("crowd", crowd);
+    $("people").hidden = !crowd;
+    if (crowd) {
+      $("live").hidden = $("quiet").hidden = true;
+      delete document.body.dataset.zone;
+    }
+  }
+  if (!crowd) return;
+  const key = JSON.stringify(people.map(({ name, color }) => [name, color]));
+  if (key !== crowdKey) {
+    crowdKey = key;
+    $("people").dataset.count = people.length;
+    $("people").replaceChildren(...people.map(personTile));
+  }
+  for (const [i, tile] of [...$("people").children].entries()) {
+    const { bpm, zone, percent } = people[i];
+    const [, number, effort] = tile.children;
+    const texts = [bpm ?? "–", bpm === null ? t("people.no_pulse") : `${zone} · ${t(`zone.${zone}`)} ${percent}%`];
+    for (const [j, node] of [number, effort].entries()) if (node.textContent !== String(texts[j])) node.textContent = texts[j];
+    if (bpm === null) delete tile.dataset.zone;
+    else tile.dataset.zone = zone;
+  }
+}
+function personTile(person, i) {
+  const tile = document.createElement("li");
+  const name = document.createElement("h2");
+  name.textContent = personName(person, i);
+  name.style.background = PEOPLE_COLORS[person.color];
+  tile.append(name, document.createElement("strong"), document.createElement("p"));
+  return tile;
 }
 
 // Interval training
@@ -77,6 +118,7 @@ function inBrowser() {
     showWorkout(workout);
   };
   const offline = () => {
+    showPeople([]);
     show(null);
     showWorkout(null);
     heard = null;
@@ -102,6 +144,7 @@ function inBrowser() {
       timer = setTimeout(lost, SILENCE_MS);
       const state = JSON.parse(data);
       useLanguage(state.language);
+      showPeople(state.people);
       show(state);
       onPhone(state.workout);
     };
@@ -137,7 +180,13 @@ async function inWindow() {
   const { core, event } = window.__TAURI__;
   addEventListener("error", (e) => core.invoke("log_error", { message: `${e.message} ${e.filename}:${e.lineno}` }));
   const listen = (name, action) => event.listen(name, ({ payload }) => action(payload), { target: "big" });
-  await listen("heart", show);
+  let heart = null;
+  await listen("heart", (next) => show((heart = next)));
+  const onPeople = (people) => {
+    showPeople(people);
+    if (heart) show(heart);
+  };
+  await listen("people", onPeople);
   const onWorkout = (workout) => {
     // The first signal of a workout that starts while the window is open has to be heard.
     if (!workout) heard = 0;
@@ -147,7 +196,8 @@ async function inWindow() {
   await listen("app", (app) => useLanguage(app.language));
   const now = await core.invoke("snapshot");
   useLanguage(now.language);
-  show(now.heart);
+  heart = now.heart;
+  onPeople(now.people);
   onWorkout(now.workout);
 
   // On macOS the program does this itself, see big.rs.

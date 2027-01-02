@@ -1,6 +1,7 @@
 //! Shared application state and the commands the interface can call.
 
 use std::{
+    collections::BTreeMap,
     ffi::OsStr,
     path::{Path, PathBuf},
     process::Command,
@@ -14,16 +15,17 @@ use heartdeck_core::{
     ble::{radio::SystemRadio, Search},
     discord,
     effects::{Director, Effects, Moment, Show},
-    engine::Engine,
+    engine::{Engine, Member},
     fit::Sport,
     games::{self, Program},
     geometry_dash,
     gsi::{self, ValveGame},
     logfile,
+    people::{self, Person},
     phone::{self, Phone, PhoneStatus},
     roblox,
     server::{Outputs, Server, ServerStatus},
-    session::{self, Mark, Recorder, SessionDetails, SessionInfo, Step},
+    session::{self, History, Mark, Owner, Recorder, SessionDetails, SessionInfo, Step},
     settings::{
         Accent, Appearance, Corner, Device, DeviceKind, Hotkeys, Language, Settings, Source, Store,
         DEFAULT_SIZE, MAX_WIDTH, MIN_SIZE,
@@ -61,6 +63,9 @@ pub struct App {
     phone: Mutex<Phone>,
     language: watch::Sender<Language>,
     recorder: Mutex<Recorder>,
+    /// Sessions of other people, by the number of the sensor. Locked after `recorder`.
+    others: Mutex<BTreeMap<String, Recorder>>,
+    people: watch::Sender<Vec<Person>>,
     themes: Themes,
     views: watch::Sender<Views>,
     obs_view: watch::Sender<View>,
@@ -152,6 +157,10 @@ pub struct Snapshot {
     show: Show,
     plan: Plan,
     workout: Option<workout::State>,
+    /// Everybody, the user first. Empty if there is nobody else.
+    people: Vec<Person>,
+    /// The sensors of other people.
+    members: Vec<Member>,
     /// The game that is running now.
     game: Option<String>,
     games: Vec<games::Game>,
@@ -197,6 +206,8 @@ impl App {
             views: watch::Sender::new(views),
             engine: Mutex::new(engine),
             recorder: Mutex::new(recorder),
+            others: Mutex::new(BTreeMap::new()),
+            people: watch::Sender::new(Vec::new()),
             server: Mutex::new(Server::default()),
             phone: Mutex::new(Phone::default()),
             language: watch::Sender::new(Language::En),
@@ -232,6 +243,91 @@ impl App {
     pub fn record(&self, state: &HrState) {
         if let Err(error) = self.recorder().feed(state) {
             log::warn!("the session is not recorded: {error}");
+        }
+    }
+
+    /// Connects the sensors that the settings name: the main one and those of other people. With
+    /// `main` the main one is connected anew, otherwise it stays as it is.
+    pub fn apply_sources(&self, main: bool) {
+        let settings = self.settings();
+        let extras = people::extras(&settings);
+        if main {
+            self.recorder().set_owner(Owner {
+                sensor: match &settings.source {
+                    Some(Source::Bluetooth { id, .. }) => Some(id.clone()),
+                    _ => None,
+                },
+                max_hr: None,
+            });
+        }
+        let mut others = self.others.lock().unwrap();
+        others.retain(|id, recorder| {
+            let stays = extras.iter().any(|extra| extra.id == *id);
+            if !stays {
+                recorder.finish();
+            }
+            stays
+        });
+        for extra in &extras {
+            let dir = self.config_dir.join("sessions");
+            let fresh = || Recorder::new(dir, settings.record);
+            let recorder = others.entry(extra.id.clone()).or_insert_with(fresh);
+            recorder.set_owner(Owner {
+                sensor: Some(extra.id.clone()),
+                max_hr: Some(extra.max_hr),
+            });
+        }
+        drop(others);
+        if main {
+            self.engine().switch(settings.source, extras);
+        } else {
+            self.engine().set_extras(extras);
+        }
+        self.show_people();
+    }
+
+    /// Puts together what the big screen shows.
+    pub fn show_people(&self) {
+        let (main, members) = {
+            let engine = self.engine();
+            (engine.subscribe(), engine.subscribe_members())
+        };
+        let people = people::all(
+            &self.settings(),
+            &main.borrow(),
+            &members.borrow(),
+            self.language(),
+        );
+        self.people.send_if_modified(|now| replace(now, &people));
+    }
+
+    pub fn subscribe_people(&self) -> watch::Receiver<Vec<Person>> {
+        self.people.subscribe()
+    }
+
+    pub fn record_members(&self, members: &[Member]) {
+        let mut others = self.others.lock().unwrap();
+        for member in members {
+            let Some(recorder) = others.get_mut(&member.id) else {
+                continue;
+            };
+            if let Err(error) = recorder.feed(&member.heart) {
+                log::warn!("a session of another person is not recorded: {error}");
+            }
+        }
+    }
+
+    fn history(&self) -> History {
+        let history = self.recorder().history();
+        let others = self.others.lock().unwrap();
+        others.values().fold(history, History::with)
+    }
+
+    /// Ends the sessions of everybody.
+    pub fn finish_sessions(&self) {
+        self.recorder().finish();
+        for recorder in self.others.lock().unwrap().values_mut() {
+            recorder.finish();
         }
     }
 
@@ -477,6 +573,7 @@ impl App {
             heart: self.engine().subscribe(),
             language: self.language.subscribe(),
             workout: self.workout().subscribe(),
+            people: self.people.subscribe(),
         };
         let mut phone = self.phone.lock().unwrap();
         if wanted.on {
@@ -535,10 +632,12 @@ impl App {
         if self.main_open.load(Ordering::Relaxed) {
             let _ = handle.emit_to("main", event, value.clone());
         }
-        if event != "workout" && self.settings().overlay.visible {
+        if !matches!(event, "workout" | "people" | "members") && self.settings().overlay.visible {
             let _ = handle.emit_to("overlay", event, value.clone());
         }
-        if self.big_open.load(Ordering::Relaxed) && matches!(event, "heart" | "app" | "workout") {
+        if self.big_open.load(Ordering::Relaxed)
+            && matches!(event, "heart" | "app" | "workout" | "people")
+        {
             let _ = handle.emit_to(big::LABEL, event, value);
         }
     }
@@ -597,6 +696,8 @@ impl App {
             show: self.director().subscribe().borrow().clone(),
             plan: settings.workout,
             workout: self.workout().subscribe().borrow().clone(),
+            people: self.people.borrow().clone(),
+            members: engine.subscribe_members().borrow().clone(),
             game: self.game(),
             games: settings.games,
             events: Events {
@@ -713,8 +814,8 @@ pub fn snapshot(app: State<'_, App>) -> Snapshot {
 
 #[tauri::command]
 pub fn set_source(handle: AppHandle, app: State<'_, App>, source: Option<Source>) {
-    app.engine().set_source(source.clone());
     app.update(&handle, |s| s.source = source);
+    app.apply_sources(true);
 }
 
 #[tauri::command]
@@ -726,15 +827,35 @@ pub fn describe_device(
     kind: Option<DeviceKind>,
 ) {
     app.update(&handle, |s| s.describe_device(&id, &alias, kind));
+    app.show_people();
+}
+
+/// Connects a sensor that was just found next to the main one.
+#[tauri::command]
+pub fn add_friend(handle: AppHandle, app: State<'_, App>, id: String, name: String) {
+    app.update(&handle, |s| s.add_friend(&id, &name));
+    app.apply_sources(false);
+}
+
+/// Shows the sensor of another person next to the main one, or stops that.
+#[tauri::command]
+pub fn share_device(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: String,
+    together: bool,
+    color: Option<u8>,
+    age: Option<u8>,
+) {
+    app.update(&handle, |s| s.share_device(&id, together, color, age));
+    app.apply_sources(false);
 }
 
 #[tauri::command]
 pub fn forget_device(handle: AppHandle, app: State<'_, App>, id: String) {
+    let before = app.settings().source;
     app.update(&handle, |s| s.forget_device(&id));
-    let source = app.settings().source;
-    if source.is_none() {
-        app.engine().set_source(None);
-    }
+    app.apply_sources(app.settings().source != before);
 }
 
 #[tauri::command]
@@ -900,11 +1021,15 @@ pub fn share_look(handle: AppHandle, app: State<'_, App>, on: bool) {
 pub fn set_max_hr(handle: AppHandle, app: State<'_, App>, max_hr: MaxHr) {
     app.engine().set_max_hr(max_hr.bpm());
     app.update(&handle, |s| s.max_hr = max_hr);
+    app.apply_sources(false);
 }
 
 #[tauri::command]
 pub fn set_recording(handle: AppHandle, app: State<'_, App>, on: bool) {
     app.recorder().set_enabled(on);
+    for recorder in app.others.lock().unwrap().values_mut() {
+        recorder.set_enabled(on);
+    }
     app.update(&handle, |s| s.record = on);
 }
 
@@ -1024,13 +1149,13 @@ pub fn set_geometry_dash(handle: AppHandle, app: State<'_, App>, on: bool) {
 
 #[tauri::command(async)]
 pub fn list_sessions(app: State<'_, App>) -> Vec<SessionInfo> {
-    let history = app.recorder().history();
+    let history = app.history();
     history.list(app.max_bpm())
 }
 
 #[tauri::command(async)]
 pub fn get_session(app: State<'_, App>, id: u64) -> Result<SessionDetails, String> {
-    let history = app.recorder().history();
+    let history = app.history();
     history
         .details(id, app.max_bpm(), 600)
         .map_err(|e| e.to_string())
@@ -1039,14 +1164,14 @@ pub fn get_session(app: State<'_, App>, id: u64) -> Result<SessionDetails, Strin
 /// The session that is being recorded now.
 #[tauri::command(async)]
 pub fn live_session(app: State<'_, App>) -> Option<SessionDetails> {
-    let history = app.recorder().history();
+    let history = app.history();
     history.live(app.max_bpm(), 600)
 }
 
 /// Closes the current session. The next heart rate starts a new one.
 #[tauri::command(async)]
 pub fn finish_session(app: State<'_, App>) {
-    app.recorder().finish();
+    app.finish_sessions();
 }
 
 /// Running programs the user can add as games.
@@ -1100,11 +1225,17 @@ pub fn save_picture(handle: AppHandle, request: tauri::ipc::Request<'_>) -> Resu
 
 #[tauri::command(async)]
 pub fn delete_session(app: State<'_, App>, id: u64) -> Result<(), String> {
+    for recorder in app.others.lock().unwrap().values_mut() {
+        recorder.forget(id);
+    }
     app.recorder().delete(id).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
 pub fn delete_sessions(app: State<'_, App>) -> Result<(), String> {
+    for recorder in app.others.lock().unwrap().values_mut() {
+        recorder.forget_all();
+    }
     app.recorder().delete_all().map_err(|e| e.to_string())
 }
 
@@ -1116,7 +1247,7 @@ pub fn export_session(
     id: u64,
     russian: bool,
 ) -> Result<bool, String> {
-    let history = app.recorder().history();
+    let history = app.history();
     let csv = history
         .csv(id, app.max_bpm(), russian)
         .map_err(|e| e.to_string())?;
@@ -1136,7 +1267,7 @@ pub fn export_fit(
     id: u64,
     sport: Sport,
 ) -> Result<bool, String> {
-    let history = app.recorder().history();
+    let history = app.history();
     let file = history
         .fit(id, app.max_bpm(), sport)
         .map_err(|e| e.to_string())?;
