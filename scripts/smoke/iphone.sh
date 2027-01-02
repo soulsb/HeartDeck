@@ -81,7 +81,9 @@ sleep 12
 picture other
 tail -n "+$((lines + 1))" computer.log | grep -q "^phone " && fail "the phone asks only once"
 kill $computer
-xcrun simctl spawn "$phone" launchctl list | grep -q $app || fail "no crashes"
+# Into a file first: grep stops reading early, and that counts as an error of the whole line.
+xcrun simctl spawn "$phone" launchctl list > running.log
+grep -q $app running.log || fail "no crashes"
 xcrun simctl shutdown "$phone"
 
 echo "The watch"
