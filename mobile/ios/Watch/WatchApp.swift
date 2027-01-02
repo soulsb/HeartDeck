@@ -14,22 +14,25 @@ struct PulseView: View {
     let pulse: Pulse
 
     var body: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 8) {
-                Logo().frame(width: 30, height: 27)
-                Text(pulse.bpm.map(String.init) ?? "––").font(.deck(54, .heavy, relativeTo: .largeTitle)).monospacedDigit()
+        // Scrolls on a small watch, so that no text is cut off.
+        ScrollView {
+            VStack(spacing: 4) {
+                HStack(spacing: 8) {
+                    Logo().frame(width: 30, height: 27)
+                    Text(pulse.bpm.map(String.init) ?? "––").font(.deck(54, .heavy, relativeTo: .largeTitle)).monospacedDigit()
+                }
+                .opacity(pulse.running ? 1 : 0.5)
+                .accessibilityElement(children: .combine)
+                Text(note).font(.deck(14, .regular)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).padding(.bottom, 6)
+                Button(pulse.running ? "Turn off" : "Start") { pulse.running ? pulse.stop() : pulse.start() }
+                    .font(.deck(17, .semibold))
+                    .tint(pulse.running ? .gray : .brand)
+                    .foregroundStyle(pulse.running ? Color.white : .onBrand)
+                    .buttonStyle(.borderedProminent)
             }
-            .opacity(pulse.running ? 1 : 0.5)
-            .accessibilityElement(children: .combine)
-            Text(note).font(.deck(14, .regular)).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(3)
-            Spacer(minLength: 2)
-            Button(pulse.running ? "Turn off" : "Start") { pulse.running ? pulse.stop() : pulse.start() }
-                .font(.deck(17, .semibold))
-                .tint(pulse.running ? .gray : .brand)
-                .foregroundStyle(pulse.running ? Color.white : .onBrand)
-                .buttonStyle(.borderedProminent)
+            .padding(.horizontal, 6)
         }
-        .padding(.horizontal, 6)
     }
 
     private var note: LocalizedStringKey {
