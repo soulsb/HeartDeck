@@ -106,6 +106,18 @@ impl Experiences {
     }
 }
 
+/// The clock of the workout. Exact enough for a countdown, and rare when there is nothing to count.
+fn follow_workout(handle: &AppHandle) {
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let going = handle.state::<App>().step_workout();
+            let pause = if going { 200 } else { 500 };
+            tokio::time::sleep(Duration::from_millis(pause)).await;
+        }
+    });
+}
+
 /// Everything that happens without a message from the sensor: the clock of the challenge, the
 /// game that is running and what happens in it.
 fn follow_games(handle: &AppHandle, mut messages: mpsc::Receiver<Value>) {
@@ -224,6 +236,10 @@ fn main() {
             app::start_challenge,
             app::stop_challenge,
             app::forget_score,
+            app::set_workout,
+            app::start_workout,
+            app::pause_workout,
+            app::finish_workout,
             app::set_vrchat,
             app::set_discord,
             app::set_twitch,
@@ -280,6 +296,7 @@ fn main() {
             let phone = state.subscribe_phone();
             let views = state.subscribe_views();
             let show = state.director().subscribe();
+            let workout = state.workout().subscribe();
             let twitch = state.subscribe_twitch();
             tauri_app.manage(state);
 
@@ -315,6 +332,8 @@ fn main() {
             forward(handle, "search", search, |_, _| {});
             forward(handle, "views", views, |_, _| {});
             forward(handle, "show", show, |_, _| {});
+            forward(handle, "workout", workout, |_, _| {});
+            follow_workout(handle);
             forward(handle, "twitch", twitch, |handle, status| {
                 handle.state::<App>().after_twitch(handle, status)
             });

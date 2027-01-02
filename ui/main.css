@@ -392,6 +392,13 @@ details li + li { margin-top: 8px; }
 #phone-allow { max-width: 400px; margin: 0 auto 14px; font-size: 12.5px; color: var(--quiet); }
 #phone-more .actions { margin-top: -8px; }
 
+/* Results of a workout */
+.efforts li { display: flex; align-items: center; gap: 12px; padding: 10px 16px; }
+.efforts li + li, #workout-efforts:not(:empty) { border-top: 1px solid var(--line); }
+.efforts b { font-size: 20px; line-height: 1.2; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+.efforts b small { font-weight: 400; }
+#workout-status { font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+
 /* History */
 .empty { padding: 72px 0; text-align: center; }
 .empty svg { width: 64px; height: 64px; margin-bottom: 12px; color: color-mix(in srgb, var(--quiet) 50%, var(--bg)); }

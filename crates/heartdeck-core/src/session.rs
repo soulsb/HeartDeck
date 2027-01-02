@@ -20,6 +20,9 @@
 //! 5300 @kill                      also @death, @round, @tilt and @complete
 //! 6000 @try 12 128 Stereo Madness  attempt (0 in practice), number and name of a level
 //! 7000 @at 43                      percent of the level reached by now
+//! 9000 @work 4 120 95 168          a finished effort of a workout: zone, its seconds, those in the
+//!                                  zone, average heart rate or `-`
+//! 69000 @fall 171 143              heart rate at the end of that effort and a minute later
 //! ```
 
 use std::{
@@ -33,6 +36,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     state::{HrState, SourceKind},
+    workout::{Effort, Event, Fall},
     zones,
 };
 
@@ -205,6 +209,24 @@ impl Recorder {
             StepKind::Death => self.mark(Mark::Death, now),
             StepKind::Complete => self.mark(Mark::Complete, now),
         }
+    }
+
+    /// Writes down what a workout has found out.
+    pub fn workout(&mut self, event: &Event, now: u64) -> io::Result<()> {
+        let line = match event {
+            Event::Worked(effort) => {
+                let average = effort.average.map_or("-".into(), |bpm| bpm.to_string());
+                let Effort {
+                    zone,
+                    seconds,
+                    in_zone_s,
+                    ..
+                } = effort;
+                format!("@work {zone} {seconds} {in_zone_s} {average}")
+            }
+            Event::Fell(Fall { from, to }) => format!("@fall {from} {to}"),
+        };
+        self.note(now, &line)
     }
 
     fn note(&mut self, now: u64, text: &str) -> io::Result<()> {
@@ -394,6 +416,8 @@ pub struct SessionDetails {
     pub levels: Vec<Level>,
     /// Where the game is at the end of the recording.
     pub playing: Option<Playing>,
+    /// Finished efforts of workouts.
+    pub efforts: Vec<Effort>,
 }
 
 /// The level that is played now.
@@ -462,6 +486,7 @@ struct Record {
     plays: Vec<(u64, u64, String)>,
     levels: Vec<Level>,
     playing: Option<Playing>,
+    efforts: Vec<Effort>,
 }
 
 /// Reads saved sessions. Does not hold the recorder, so slow disks do not delay the recording.
@@ -489,6 +514,7 @@ impl History {
             plays,
             levels,
             playing,
+            efforts,
         } = self.read(id, max_hr)?;
         let lowest = |zone| (0..=max_hr).find(|&bpm| zones::zone(bpm, max_hr) == zone);
         Ok(SessionDetails {
@@ -499,6 +525,7 @@ impl History {
             plays,
             levels,
             playing,
+            efforts,
         })
     }
 
@@ -557,6 +584,7 @@ impl History {
         let header: Header = serde_json::from_str(lines.next().unwrap_or_default())?;
         let (mut samples, mut marks, mut switches) = (Vec::new(), Vec::new(), Vec::new());
         let mut levels = Levels::default();
+        let mut efforts: Vec<Effort> = Vec::new();
         for (at, text) in lines.filter_map(|line| line.split_once(' ')) {
             let Ok(at) = at.parse() else { continue };
             let fresh = |s: &&Sample| s.at <= at && at - s.at <= HOLD_MS;
@@ -571,6 +599,12 @@ impl History {
                 levels.attempt(attempt, at, bpm);
             } else if let Some(percent) = text.strip_prefix("@at ") {
                 levels.reach(percent, bpm);
+            } else if let Some(effort) = text.strip_prefix("@work ") {
+                efforts.extend(parse_effort(effort));
+            } else if let Some(fall) = text.strip_prefix("@fall ") {
+                if let Some(effort) = efforts.last_mut() {
+                    effort.fall = parse_fall(fall);
+                }
             } else if let Some((_, mark)) = MARKS.iter().find(|(name, _)| *name == text) {
                 marks.push((at, *mark));
                 levels.mark(*mark);
@@ -605,6 +639,7 @@ impl History {
             plays,
             levels,
             playing,
+            efforts,
         })
     }
 }
@@ -615,6 +650,25 @@ fn parse_bpm(text: &str) -> Option<Option<u16>> {
         "-" => Some(None),
         bpm => bpm.parse().ok().map(Some),
     }
+}
+
+fn parse_effort(text: &str) -> Option<Effort> {
+    let mut parts = text.split(' ');
+    Some(Effort {
+        zone: parts.next()?.parse().ok()?,
+        seconds: parts.next()?.parse().ok()?,
+        in_zone_s: parts.next()?.parse().ok()?,
+        average: parse_bpm(parts.next()?)?,
+        fall: None,
+    })
+}
+
+fn parse_fall(text: &str) -> Option<Fall> {
+    let (from, to) = text.split_once(' ')?;
+    Some(Fall {
+        from: from.parse().ok()?,
+        to: to.parse().ok()?,
+    })
 }
 
 /// Puts the attempts at every level together.
@@ -901,6 +955,33 @@ mod tests {
         let list = history.list(200);
         assert_eq!(list.len(), 1);
         history.details(list[0].id, 200, 1000).unwrap()
+    }
+
+    #[test]
+    fn a_workout_is_kept_in_the_session() {
+        let (_dir, mut recorder) = recorder();
+        let effort = |average, fall| Effort {
+            zone: 4,
+            seconds: 120,
+            in_zone_s: 95,
+            average,
+            fall,
+        };
+        let fall = Fall { from: 171, to: 143 };
+        play(&mut recorder, 0, 60, 100);
+        for event in [
+            Event::Worked(effort(Some(168), None)),
+            Event::Fell(fall),
+            Event::Worked(effort(None, None)),
+        ] {
+            recorder.workout(&event, START + 60_000).unwrap();
+        }
+        play(&mut recorder, 61, 90, 100);
+        recorder.finish();
+        let session = only(&recorder);
+        let expected = [effort(Some(168), Some(fall)), effort(None, None)];
+        assert_eq!(session.efforts, expected);
+        assert_eq!(session.info.stats.max, 100);
     }
 
     #[test]

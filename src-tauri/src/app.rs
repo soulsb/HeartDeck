@@ -31,6 +31,7 @@ use heartdeck_core::{
     themes::{Look, ThemeInfo, Themes, View, Views},
     twitch::{self, Twitch, TwitchStatus},
     vrchat,
+    workout::{self, Event, Plan, Workout},
     zones::MaxHr,
 };
 use serde::{Deserialize, Serialize};
@@ -71,6 +72,7 @@ pub struct App {
     hotkey_errors: Mutex<Hotkeys>,
     exclusive_game: AtomicBool,
     director: Mutex<Director>,
+    workout: Mutex<Workout>,
     /// The game that is running now.
     game: Mutex<Option<String>>,
     game_messages: mpsc::Sender<serde_json::Value>,
@@ -147,6 +149,8 @@ pub struct Snapshot {
     record: bool,
     effects: Effects,
     show: Show,
+    plan: Plan,
+    workout: Option<workout::State>,
     /// The game that is running now.
     game: Option<String>,
     games: Vec<games::Game>,
@@ -202,6 +206,7 @@ impl App {
             hotkey_errors: Mutex::new(NO_HOTKEYS),
             exclusive_game: AtomicBool::new(false),
             director: Mutex::new(Director::default()),
+            workout: Mutex::new(Workout::default()),
             game: Mutex::new(None),
             game_messages,
             geometry_dash_seen: AtomicBool::new(false),
@@ -243,6 +248,35 @@ impl App {
                 if let Some(markers) = &self.links.lock().unwrap().markers {
                     let _ = markers.try_send(bpm);
                 }
+            }
+        }
+    }
+
+    pub fn workout(&self) -> MutexGuard<'_, Workout> {
+        self.workout.lock().unwrap()
+    }
+
+    /// Moves the clock of the workout forward. Tells whether it is going.
+    pub fn step_workout(&self) -> bool {
+        let (bpm, zone) = {
+            let heart = self.engine().subscribe();
+            let heart = heart.borrow();
+            (heart.bpm, heart.zone)
+        };
+        let mut workout = self.workout();
+        if !workout.running() {
+            return false;
+        }
+        let events = workout.step(now_ms(), bpm, zone);
+        drop(workout);
+        self.keep_workout(&events);
+        true
+    }
+
+    fn keep_workout(&self, events: &[Event]) {
+        for event in events {
+            if let Err(error) = self.recorder().workout(event, now_ms()) {
+                log::warn!("a part of the workout is not saved: {error}");
             }
         }
     }
@@ -441,6 +475,7 @@ impl App {
         let outputs = phone::Outputs {
             heart: self.engine().subscribe(),
             language: self.language.subscribe(),
+            workout: self.workout().subscribe(),
         };
         let mut phone = self.phone.lock().unwrap();
         if wanted.on {
@@ -499,10 +534,10 @@ impl App {
         if self.main_open.load(Ordering::Relaxed) {
             let _ = handle.emit_to("main", event, value.clone());
         }
-        if self.settings().overlay.visible {
+        if event != "workout" && self.settings().overlay.visible {
             let _ = handle.emit_to("overlay", event, value.clone());
         }
-        if self.big_open.load(Ordering::Relaxed) && matches!(event, "heart" | "app") {
+        if self.big_open.load(Ordering::Relaxed) && matches!(event, "heart" | "app" | "workout") {
             let _ = handle.emit_to(big::LABEL, event, value);
         }
     }
@@ -559,6 +594,8 @@ impl App {
             record: settings.record,
             effects: settings.effects,
             show: self.director().subscribe().borrow().clone(),
+            plan: settings.workout,
+            workout: self.workout().subscribe().borrow().clone(),
             game: self.game(),
             games: settings.games,
             events: Events {
@@ -891,6 +928,33 @@ pub fn stop_challenge(app: State<'_, App>) {
 #[tauri::command]
 pub fn forget_score(app: State<'_, App>) {
     app.director().forget_score();
+}
+
+#[tauri::command]
+pub fn set_workout(handle: AppHandle, app: State<'_, App>, plan: Plan) {
+    app.update(&handle, |s| s.workout = plan.checked());
+}
+
+/// Also opens the big screen, unless a phone is already the screen.
+#[tauri::command]
+pub fn start_workout(handle: AppHandle, app: State<'_, App>) {
+    app.workout().start(app.settings().workout, now_ms());
+    if app.subscribe_phone().borrow().clients == 0 {
+        big::open_soon(&handle);
+    }
+}
+
+/// Pauses or goes on.
+#[tauri::command]
+pub fn pause_workout(app: State<'_, App>) {
+    app.workout().pause(now_ms());
+}
+
+/// Ends the effort early, then the measuring after it, then takes the results away.
+#[tauri::command]
+pub fn finish_workout(app: State<'_, App>) {
+    let events = app.workout().finish();
+    app.keep_workout(&events);
 }
 
 #[tauri::command]

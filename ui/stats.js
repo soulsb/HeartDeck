@@ -181,6 +181,7 @@ function showSession(session) {
   );
   drawChart($("chart"), session);
   showLevels(session.levels ?? []);
+  showEfforts(session.efforts ?? []);
 }
 
 // Levels of Geometry Dash

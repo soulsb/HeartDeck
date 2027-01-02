@@ -9,7 +9,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    effects::Effects, games::Game, gsi::ValveGame, sim::Scenario, themes::Looks, zones::MaxHr,
+    effects::Effects, games::Game, gsi::ValveGame, sim::Scenario, themes::Looks, workout::Plan,
+    zones::MaxHr,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -66,6 +67,8 @@ pub struct Settings {
     pub record: bool,
     pub hotkeys: Hotkeys,
     pub effects: Effects,
+    /// Interval training.
+    pub workout: Plan,
     /// Games the user has added to the known ones.
     pub games: Vec<Game>,
     pub events: GameEvents,
@@ -260,6 +263,7 @@ impl Default for Settings {
             record: true,
             hotkeys: Hotkeys::default(),
             effects: Effects::default(),
+            workout: Plan::default(),
             games: Vec::new(),
             events: GameEvents::default(),
             roblox: BTreeMap::new(),

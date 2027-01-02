@@ -31,12 +31,56 @@ function show(state) {
   else delete document.body.dataset.zone;
   for (const [i, node] of [...$("zones").children].entries()) node.classList.toggle("now", String(i + 1) === zone);
 }
+
+// Interval training
+
+/** The number of the latest signal. `null` right after connecting: what was missed is not played. */
+let heard = null;
+function showWorkout(workout) {
+  $("workout").hidden = !workout;
+  document.body.classList.toggle("working", Boolean(workout));
+  const target = workout && workout.phase !== "done" ? workout.target - 1 : -1;
+  for (const [i, node] of [...$("zones").children].entries()) node.classList.toggle("target", i === target);
+  if (!workout) return;
+  const { phase, paused, round, rounds, left_s, cue, fall, signal } = workout;
+  const counted = ["work", "rest"].includes(phase) && rounds > 1;
+  const name = t(paused ? "workout.pause" : `workout.phase.${phase}`);
+  setText("part", counted ? `${name} ${t("workout.of").replace("{n}", round).replace("{m}", rounds)}` : name);
+  const done = phase === "done";
+  const change = fall && signed(fall.to - fall.from);
+  setText("left", done ? (change ?? "") : `${Math.floor(left_s / 60)}:${String(left_s % 60).padStart(2, "0")}`);
+  setText(
+    "advice",
+    cue ? t(`workout.cue.${cue}`) : done ? (change ? t("workout.fall_label") : "") : change && phase === "rest" ? t("workout.fall").replace("{n}", change) : "",
+  );
+  $("workout").dataset.cue = cue ?? "";
+  if (heard !== null && signal.id !== heard) {
+    if (workout.sound) playSignal(signal.kind);
+    if (signal.kind !== "tick") flash();
+  }
+  heard = signal.id;
+}
+function flash() {
+  $("workout").getAnimations().forEach((a) => a.cancel());
+  $("workout").animate([{ background: "#fff" }, { background: "#fff", offset: 0.4 }, {}], 900);
+}
 function setText(id, text) {
   if ($(id).textContent !== String(text)) $(id).textContent = text;
 }
 
 /** On a phone, a tablet or a TV. */
 function inBrowser() {
+  let loud = false;
+  const onPhone = (workout) => {
+    loud = Boolean(workout?.sound) && workout.phase !== "done";
+    if (!workout) heard = 0;
+    showWorkout(workout);
+  };
+  const offline = () => {
+    show(null);
+    showWorkout(null);
+    heard = null;
+  };
   const url = `ws://${location.host}${location.pathname}ws`;
   let socket = null;
   let timer = null;
@@ -48,7 +92,7 @@ function inBrowser() {
       if (socket !== mine) return;
       socket = null;
       mine.close();
-      show(null);
+      offline();
       timer = setTimeout(connect, 1000);
     };
     timer = setTimeout(lost, SILENCE_MS);
@@ -59,6 +103,7 @@ function inBrowser() {
       const state = JSON.parse(data);
       useLanguage(state.language);
       show(state);
+      onPhone(state.workout);
     };
     mine.onclose = lost;
   };
@@ -69,15 +114,16 @@ function inBrowser() {
     const old = socket;
     socket = null;
     old?.close();
-    show(null);
+    offline();
     connect();
     lockScreen().then(showTap);
   });
 
-  const showTap = () => ($("tap").hidden = isAwake());
+  const showTap = () => ($("tap").hidden = isAwake() && (!loud || canSignal()));
   addEventListener("click", async () => {
     // Not possible on an iPhone; there the page can be added to the home screen instead.
     if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+    unlockSignals();
     await stayAwake();
     showTap();
   });
@@ -92,10 +138,17 @@ async function inWindow() {
   addEventListener("error", (e) => core.invoke("log_error", { message: `${e.message} ${e.filename}:${e.lineno}` }));
   const listen = (name, action) => event.listen(name, ({ payload }) => action(payload), { target: "big" });
   await listen("heart", show);
+  const onWorkout = (workout) => {
+    // The first signal of a workout that starts while the window is open has to be heard.
+    if (!workout) heard = 0;
+    showWorkout(workout);
+  };
+  await listen("workout", onWorkout);
   await listen("app", (app) => useLanguage(app.language));
   const now = await core.invoke("snapshot");
   useLanguage(now.language);
   show(now.heart);
+  onWorkout(now.workout);
 
   // On macOS the program does this itself, see big.rs.
   if (navigator.platform.startsWith("Win")) {
@@ -107,6 +160,7 @@ async function inWindow() {
   }
   addEventListener("keydown", (e) => {
     if (e.key === "Escape") core.invoke("close_big");
+    if (e.key === " " && !e.repeat) core.invoke("pause_workout");
     if (e.key === "f" || e.key === "F11") core.invoke("resize_big");
   });
   addEventListener("dblclick", () => core.invoke("resize_big"));

@@ -231,8 +231,26 @@
           <div class="group">
             <div class="item">
               <span class="label"><span data-t="big.here"></span><small data-t="big.here_note"></small></span>
-              <button id="big-open" class="primary" data-t="big.open"></button>
+              <button id="big-open" data-t="big.open"></button>
             </div>
+          </div>
+          <h3 data-t="workout.title"></h3>
+          <div id="workout-plan" class="group">
+            <label class="item"><span class="label" data-t="workout.warm_up"></span><select id="workout-warm_up_s"></select></label>
+            <label class="item"><span class="label" data-t="workout.work"></span><select id="workout-work_s"></select></label>
+            <label class="item"><span class="label" data-t="workout.zone"></span><select id="workout-zone"></select></label>
+            <label class="item"><span class="label" data-t="workout.rounds"></span><select id="workout-rounds"></select></label>
+            <label class="item" id="workout-rest-row"><span class="label" data-t="workout.rest"></span><select id="workout-rest_s"></select></label>
+            <label class="item"><span class="label"><span data-t="workout.sound"></span><small data-t="workout.sound_note"></small></span><input type="checkbox" class="switch" id="workout-sound" /></label>
+            <div class="item end"><span class="label"></span><button id="workout-start" class="primary" data-t="workout.start"></button></div>
+          </div>
+          <div id="workout-now" class="group" hidden>
+            <div class="item">
+              <span class="label"><strong id="workout-status" role="status"></strong><small id="workout-note"></small></span>
+              <button id="workout-pause"></button>
+              <button id="workout-finish"></button>
+            </div>
+            <ul id="workout-efforts" class="efforts"></ul>
           </div>
           <div class="group">
             <label class="item">
@@ -285,6 +303,11 @@
             <div id="levels" hidden>
               <h3 data-t="level.title"></h3>
               <ul id="levels-list" class="group"></ul>
+            </div>
+            <div id="efforts" hidden>
+              <h3 data-t="workout.results"></h3>
+              <ul id="efforts-list" class="group efforts"></ul>
+              <p class="note" data-t="workout.fall_note"></p>
             </div>
             <h3 data-t="stats.zones"></h3>
             <ul id="zones" class="group padded"></ul>
@@ -469,5 +492,6 @@
     <script src="level.js"></script>
     <script src="extras.js"></script>
     <script src="screen.js"></script>
+    <script src="workout.js"></script>
   </body>
 </html>

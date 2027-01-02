@@ -33,6 +33,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use crate::{
     settings::Language,
     state::{HrState, Status},
+    workout::{self, Board},
 };
 
 const PORTS: std::ops::RangeInclusive<u16> = 47820..=47839;
@@ -90,6 +91,7 @@ pub fn new_key() -> String {
 pub struct Outputs {
     pub heart: watch::Receiver<HrState>,
     pub language: watch::Receiver<Language>,
+    pub workout: watch::Receiver<Option<workout::State>>,
 }
 
 /// Stops when dropped or switched off.
@@ -293,6 +295,10 @@ fn router(feed: Feed) -> Router {
             file(JS, include_bytes!("../../../ui/awake.js")),
         )
         .route(
+            "/{key}/signal.js",
+            file(JS, include_bytes!("../../../ui/signal.js")),
+        )
+        .route(
             "/{key}/i18n.js",
             file(JS, include_bytes!("../../../ui/i18n.js")),
         )
@@ -361,6 +367,7 @@ struct Update {
     zone: Option<u8>,
     percent: Option<u16>,
     language: Language,
+    workout: Option<Board>,
 }
 
 async fn stream(State(feed): State<Feed>, upgrade: WebSocketUpgrade) -> Response {
@@ -391,6 +398,11 @@ async fn push(mut socket: WebSocket, mut outputs: Outputs) {
                 zone: heart.zone,
                 percent: heart.percent,
                 language: *outputs.language.borrow_and_update(),
+                workout: outputs
+                    .workout
+                    .borrow_and_update()
+                    .as_ref()
+                    .map(|workout| workout.board.clone()),
             }
         };
         let Ok(json) = serde_json::to_string(&update) else {
@@ -407,6 +419,7 @@ async fn push(mut socket: WebSocket, mut outputs: Outputs) {
         tokio::select! {
             changed = outputs.heart.changed() => if changed.is_err() { return },
             changed = outputs.language.changed() => if changed.is_err() { return },
+            changed = outputs.workout.changed() => if changed.is_err() { return },
             _ = repeat.tick() => {}
             incoming = socket.recv() => if !matches!(incoming, Some(Ok(_))) { return },
         }
@@ -422,7 +435,11 @@ mod tests {
     };
 
     use super::*;
-    use crate::{hrs::Measurement, state::Publisher};
+    use crate::{
+        hrs::Measurement,
+        state::Publisher,
+        workout::{Plan, Workout},
+    };
 
     const KEY: &str = "abcdefghjkmn";
 
@@ -430,6 +447,7 @@ mod tests {
         phone: Phone,
         heart: watch::Sender<HrState>,
         language: watch::Sender<Language>,
+        workout: Workout,
         port: u16,
     }
 
@@ -441,6 +459,7 @@ mod tests {
                 phone: Phone::default(),
                 heart,
                 language,
+                workout: Workout::default(),
                 port: 0,
             };
             bench.start(KEY).await;
@@ -451,6 +470,7 @@ mod tests {
             let outputs = Outputs {
                 heart: self.heart.subscribe(),
                 language: self.language.subscribe(),
+                workout: self.workout.subscribe(),
             };
             // Any free port, so that tests do not get in each other's way.
             self.phone.start(&Handle::current(), Some(0), key, outputs);
@@ -576,14 +596,15 @@ mod tests {
 
     #[tokio::test]
     async fn sends_the_pulse_without_the_name_of_the_sensor() {
-        let b = Bench::new().await;
+        let mut b = Bench::new().await;
         let publisher = Publisher::new(b.heart.clone());
         publisher.reset(None, Some("Belt 14491".into()), Status::Searching);
         b.beat(72);
         let mut socket = b.socket(KEY, None).await.unwrap();
         let first = next_json(&mut socket).await;
         let expected = serde_json::json!({
-            "status": "connected", "bpm": 72, "zone": 1, "percent": 39, "language": "ru"
+            "status": "connected", "bpm": 72, "zone": 1, "percent": 39, "language": "ru",
+            "workout": null
         });
         assert_eq!(first, expected);
         assert_eq!(b.wait(|s| s.clients == 1).await.clients, 1);
@@ -593,6 +614,12 @@ mod tests {
         assert_eq!(next_json(&mut socket).await["language"], "en");
         // Nothing changes, and the phone still hears that the computer is there.
         assert_eq!(next_json(&mut socket).await["bpm"], 150);
+        b.workout.start(Plan::default(), 0);
+        let workout = next_json(&mut socket).await["workout"].take();
+        assert_eq!(
+            (&workout["phase"], &workout["left_s"]),
+            (&"warm_up".into(), &300.into())
+        );
         drop(socket);
         b.wait(|s| s.clients == 0).await;
     }
@@ -629,6 +656,7 @@ mod tests {
         let outputs = Outputs {
             heart: watch::Sender::new(HrState::default()).subscribe(),
             language: watch::Sender::new(Language::Ru).subscribe(),
+            workout: Workout::default().subscribe(),
         };
         let mut phone = Phone::default();
         phone.start(&Handle::current(), Some(0), "", outputs);

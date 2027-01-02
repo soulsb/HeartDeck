@@ -22,4 +22,5 @@ pub mod themes;
 pub mod tilt;
 pub mod twitch;
 pub mod vrchat;
+pub mod workout;
 pub mod zones;

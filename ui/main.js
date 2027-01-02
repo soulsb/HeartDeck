@@ -281,6 +281,7 @@ function onApp(next) {
   if (session) showNow();
   onOptions(app);
   onExtras(app);
+  onPlan(app);
   $("phone-on").checked = app.phone.on;
 }
 
@@ -314,6 +315,7 @@ addEventListener("DOMContentLoaded", async () => {
   await listen("app", onApp);
   await listen("search", onSearch);
   await listen("show", (show) => onChallenge(show.challenge));
+  await listen("workout", onWorkout);
   await listen("server", onServer);
   await listen("phone", onPhone);
   await listen("views", onViews);
@@ -324,6 +326,7 @@ addEventListener("DOMContentLoaded", async () => {
     onHeart(now.heart);
     onSearch(now.search);
     onServer(now.server);
+    onWorkout(now.workout);
     onPhone(now.phone);
   };
   // The program sends nothing while the window is closed.
