@@ -370,9 +370,12 @@ async fn guard(
     response
 }
 
-/// The `Host` header, if it and `Origin` are as they have to be.
+/// The `Host` header, if it and `Origin` are as they have to be. The web sockets of iPhones leave
+/// the port out.
 fn address(headers: &HeaderMap) -> Option<SocketAddr> {
-    let host: SocketAddr = headers.get(header::HOST)?.to_str().ok()?.parse().ok()?;
+    let host = headers.get(header::HOST)?.to_str().ok()?;
+    let host: SocketAddr =
+        (host.parse().ok()).or_else(|| Some((host.parse::<IpAddr>().ok()?, 80).into()))?;
     let own = format!("http://{host}");
     let origin = headers.get(header::ORIGIN);
     origin.is_none_or(|o| o == own.as_str()).then_some(host)
@@ -689,6 +692,8 @@ mod tests {
         ] {
             assert_eq!(b.get(&page, &[foreign]).await.0, 404, "{foreign:?}");
         }
+        // An iPhone asks like this.
+        assert_eq!(b.get(&page, &[("host", "127.0.0.1")]).await.0, 200);
         let own = format!("http://127.0.0.1:{}", b.port);
         assert!(b.socket(KEY, Some(&own)).await.is_ok());
         let foreign = b.socket(KEY, Some("https://evil.example")).await;
