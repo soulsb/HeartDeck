@@ -30,7 +30,10 @@ Your hands are shaking in a 1v3, and nobody can see it. HeartDeck shows your hea
 | 🧱 **Roblox** | _In the next version._ Every experience has a heart rate of its own |
 | ⌚ **With your sensor** | Chest straps, armbands and watches with Bluetooth |
 | 📱 **On your phone** | _In the next version._ A second screen next to your monitor: point the camera at a code, nothing to install |
-| 🏃 **At a workout** | _In the next version._ Your heart rate and the color of its zone on the whole screen, seen from across the room |
+| 🏃 **At a workout** | _In the next version._ Your heart rate and the color of its zone on the whole screen. An interval timer signals when you leave the zone and measures how fast you recover |
+| 👥 **With friends** | _In the next version._ Up to six sensors at once, each with a name, a color and a history of its own |
+| 👟 **On a treadmill** | _In the next version._ Your phone becomes a running track: pace, kilometers and heart rate. A treadmill with Bluetooth is read by itself, for any other you add the distance after the run |
+| 🚴 **For Strava and Garmin** | _In the next version._ Save a workout as a file and upload it yourself |
 | 🔒 **Only yours** | Your heart rate stays on your computer unless you turn on the phone screen or the VRChat avatar |
 
 <table>
@@ -82,9 +85,23 @@ Choose *borderless* or *windowed* mode in the graphics settings of the game. In 
 
 Connect the phone to the same Wi-Fi as the computer. In HeartDeck open **Big screen**, turn on **On your phone** and point the camera at the code. If the system asks about network access, allow it.
 
-The link opens only your heart rate, and only in your local network. It has a secret key in it, so do not show the code on a stream. **New link** disconnects everybody who has the old one. The connection is not encrypted, so better leave this off in a Wi-Fi network that is not yours.
+The link opens only your heart rate, the run, the workout timer and the names you gave to your friends’ sensors, and only in your local network. It has a secret key in it, so do not show the code on a stream. **New link** disconnects everybody who has the old one. The connection is not encrypted, so better leave this off in a Wi-Fi network that is not yours.
 
 On an iPhone you can get rid of the browser bars: **Share → Add to Home Screen**.
+</details>
+
+<details>
+<summary><b>How do I show a friend’s heart rate next to mine?</b></summary>
+
+Connect your own sensor, then press **Add a sensor or a treadmill** and **Add a friend** next to theirs. The name, the color and the age for the zones are on the page of that sensor (the **i** button). Everybody is on the "Now" page and on the big screen; the game and OBS show only your heart rate.
+</details>
+
+<details>
+<summary><b>How do I connect a treadmill?</b></summary>
+
+Switch the treadmill on and close Zwift and similar apps: most treadmills talk to one device at a time. In HeartDeck press **Add a sensor or a treadmill** and **Connect** next to it. The run begins by itself when the belt moves. HeartDeck only reads the speed, the distance and the incline, it never controls the treadmill.
+
+The treadmill has to support the standard Bluetooth fitness service (FTMS). Those that work with Zwift or Kinomap usually do, those with Bluetooth only for music do not. For them open the run in **History** and press **Add a distance**. To look at it without a treadmill, turn on the demo and choose "Run".
 </details>
 
 <details>

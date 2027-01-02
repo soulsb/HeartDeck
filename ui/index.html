@@ -15,6 +15,7 @@
       <symbol id="i-strap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 10.500 6 9M22.500 10.500 18 9" /><rect x="6" y="6.500" width="12" height="9" rx="4" /></g><circle cx="12" cy="11" r="1.600" fill="currentColor" /></symbol>
       <symbol id="i-armband" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 2.500v5M16 2.500v5M8 16.500v5M16 16.500v5" /><rect x="5" y="7.500" width="14" height="9" rx="3" /><path d="M10 12h4" /></g></symbol>
       <symbol id="i-watch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="7" width="12" height="10" rx="3" /><path d="M8.500 7 9 3h6l.5 4M8.500 17l.5 4h6l.5-4M12 10v2.200l1.500 1" /></g></symbol>
+      <symbol id="i-treadmill" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.500 21.500h19M20 21.500 21.500 9H18" /><path d="M7 10.500 9.500 8l3.500 1 1.500 3H17M12 9l-2 5 3 2v3M9.500 15.500 8 18H5" /></g><circle cx="14.500" cy="4.500" r="2" fill="currentColor" /></symbol>
       <symbol id="i-game" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2.500" /><path d="M9 21h6" /></g><rect x="6" y="7" width="6" height="4" rx="1.200" fill="currentColor" /></symbol>
       <symbol id="i-stream" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7.800 16.200a6 6 0 0 1 0-8.400M16.200 7.800a6 6 0 0 1 0 8.400M4.900 19.100a10 10 0 0 1 0-14.200M19.100 4.900a10 10 0 0 1 0 14.200" /></g><circle cx="12" cy="12" r="2.200" fill="currentColor" /></symbol>
       <symbol id="i-phone" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 18H4.500A1.500 1.500 0 0 1 3 16.500v-11A1.500 1.500 0 0 1 4.500 4h14A1.500 1.500 0 0 1 20 5.500V7" /><rect x="14" y="10.500" width="7" height="10.500" rx="1.500" /></g></symbol>
@@ -59,6 +60,21 @@
               <button id="search" class="primary" data-t="sensor_find"></button>
               <button id="demo-on" class="link" data-t="demo_on"></button>
             </div>
+          </div>
+
+          <div id="treadmill" class="group" hidden>
+            <div class="item">
+              <svg><use href="#i-treadmill" /></svg>
+              <span class="label"><span data-t="run.treadmill"></span><small id="treadmill-status" role="status"></small></span>
+              <button id="treadmill-off" class="link" data-t="run.off"></button>
+              <button id="treadmill-screen" data-t="run.screen"></button>
+            </div>
+            <div id="run-inside" class="inside" hidden><dl id="run-numbers" class="numbers"></dl></div>
+          </div>
+
+          <div id="people" hidden>
+            <h3 data-t="people.title"></h3>
+            <ul id="people-list" class="group"></ul>
           </div>
 
           <div id="now" hidden>
@@ -127,6 +143,11 @@
                 </select>
               </label>
               <div class="item" id="device-battery-row"><span class="label" data-t="battery"></span><span id="device-battery"></span></div>
+            </div>
+            <div class="group" id="device-people">
+              <label class="item" id="device-together-row"><span class="label"><span data-t="people.on"></span><small id="device-together-note"></small></span><input type="checkbox" class="switch" id="device-together" /></label>
+              <div class="item" id="device-color-row"><span class="label" data-t="people.color"></span><div class="swatches" id="device-colors" role="radiogroup"></div></div>
+              <label class="item" id="device-age-row"><span class="label"><span data-t="people.age"></span><small data-t="people.age_note"></small></span><input type="number" id="device-age" min="5" max="110" /></label>
             </div>
             <h3 data-t="device.tip"></h3>
             <p id="device-tip" class="group padded"></p>
@@ -231,8 +252,26 @@
           <div class="group">
             <div class="item">
               <span class="label"><span data-t="big.here"></span><small data-t="big.here_note"></small></span>
-              <button id="big-open" class="primary" data-t="big.open"></button>
+              <button id="big-open" data-t="big.open"></button>
             </div>
+          </div>
+          <h3 data-t="workout.title"></h3>
+          <div id="workout-plan" class="group">
+            <label class="item"><span class="label" data-t="workout.warm_up"></span><select id="workout-warm_up_s"></select></label>
+            <label class="item"><span class="label" data-t="workout.work"></span><select id="workout-work_s"></select></label>
+            <label class="item"><span class="label" data-t="workout.zone"></span><select id="workout-zone"></select></label>
+            <label class="item"><span class="label" data-t="workout.rounds"></span><select id="workout-rounds"></select></label>
+            <label class="item" id="workout-rest-row"><span class="label" data-t="workout.rest"></span><select id="workout-rest_s"></select></label>
+            <label class="item"><span class="label"><span data-t="workout.sound"></span><small data-t="workout.sound_note"></small></span><input type="checkbox" class="switch" id="workout-sound" /></label>
+            <div class="item end"><span class="label"></span><button id="workout-start" class="primary" data-t="workout.start"></button></div>
+          </div>
+          <div id="workout-now" class="group" hidden>
+            <div class="item">
+              <span class="label"><strong id="workout-status" role="status"></strong><small id="workout-note"></small></span>
+              <button id="workout-pause"></button>
+              <button id="workout-finish"></button>
+            </div>
+            <ul id="workout-efforts" class="efforts"></ul>
           </div>
           <div class="group">
             <label class="item">
@@ -282,18 +321,47 @@
               <div><dt data-t="stats.time"></dt><dd id="stat-time"></dd></div>
             </dl>
             <div class="group padded"><div id="chart" class="chart" tabindex="0"></div><p id="legend" class="legend"></p></div>
+            <div id="session-run" hidden>
+              <h3 data-t="run.title"></h3>
+              <div class="group padded">
+                <p id="session-run-record"></p>
+                <dl id="session-run-numbers" class="numbers"></dl>
+              </div>
+              <div id="splits">
+                <h3 data-t="run.splits"></h3>
+                <ol id="splits-list" class="group padded"></ol>
+              </div>
+            </div>
             <div id="levels" hidden>
               <h3 data-t="level.title"></h3>
               <ul id="levels-list" class="group"></ul>
+            </div>
+            <div id="efforts" hidden>
+              <h3 data-t="workout.results"></h3>
+              <ul id="efforts-list" class="group efforts"></ul>
+              <p class="note" data-t="workout.fall_note"></p>
             </div>
             <h3 data-t="stats.zones"></h3>
             <ul id="zones" class="group padded"></ul>
             <div class="actions">
               <button id="picture-open" data-t="picture.open"></button>
+              <button id="fit-open" data-t="fit.open"></button>
+              <button id="distance-open" data-t="run.add"></button>
               <button id="session-export" data-t="stats.export"></button>
               <button id="session-delete"></button>
             </div>
             <p id="stats-note" class="note" role="status"></p>
+            <div id="distance" class="group" hidden>
+              <label class="item"><span class="label"><span data-t="run.add_field"></span><small data-t="run.add_note"></small></span><input type="number" id="distance-km" min="0" max="500" step="any" /><button id="distance-save" class="primary" data-t="run.add_save"></button></label>
+            </div>
+            <div id="fit" class="group" hidden>
+              <label class="item"><span class="label" data-t="fit.sport"></span><select id="fit-sport"></select></label>
+              <div class="item">
+                <span class="label"><small id="fit-note" role="status"></small><small id="fit-sites" hidden><button class="link" data-link="strava">Strava</button> · <button class="link" data-link="garmin">Garmin Connect</button></small></span>
+                <button id="fit-close" data-t="fit.close"></button>
+                <button id="fit-save" class="primary" data-t="fit.save"></button>
+              </div>
+            </div>
             <div id="picture" class="group padded" hidden>
               <div class="segments" role="radiogroup">
                 <label><input type="radio" name="picture" value="wide" checked /><span data-t="picture.wide"></span></label>
@@ -307,6 +375,10 @@
             </div>
           </div>
           <div id="history" hidden>
+            <div id="runs" hidden>
+              <h3 data-t="run.records"></h3>
+              <div class="group padded"><dl id="runs-numbers" class="numbers"></dl></div>
+            </div>
             <h3 data-t="stats.history"></h3>
             <div id="by-game" role="group"></div>
             <dl class="tiles" id="game-tiles" hidden>
@@ -459,15 +531,19 @@
 
     <script src="i18n.js"></script>
     <script src="tools.js"></script>
+    <script src="people.js"></script>
     <script src="overlay/stage.js"></script>
     <script src="look.js"></script>
     <script src="main.js"></script>
     <script src="options.js"></script>
     <script src="picture.js"></script>
+    <script src="track.js"></script>
     <script src="stats.js"></script>
+    <script src="run.js"></script>
     <script src="now.js"></script>
     <script src="level.js"></script>
     <script src="extras.js"></script>
     <script src="screen.js"></script>
+    <script src="workout.js"></script>
   </body>
 </html>

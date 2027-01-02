@@ -59,6 +59,12 @@ async function refreshStats() {
   if (session) showSession(session);
 }
 
+/** Whose session it is: the name the user gave to the sensor. */
+function sensorOf({ sensor, device }) {
+  const known = app?.devices.find((d) => d.id === sensor);
+  return known ? nameOf(known) : device && ownName(device);
+}
+
 let shownSessions = "";
 function listSessions() {
   const games = [...new Set(stats.list.flatMap((s) => s.games.map((g) => g.name)))];
@@ -66,6 +72,7 @@ function listSessions() {
   const key = JSON.stringify([stats.list, stats.chosen, stats.game, app?.devices]);
   if (key === shownSessions) return;
   shownSessions = key;
+  showRecords(stats.list);
   listGameChips(games);
   // With a game chosen, a session shows only the part spent in it.
   const partOf = (session) => (stats.game ? session.games.find((g) => g.name === stats.game)?.stats : session.stats);
@@ -83,7 +90,7 @@ function listSessions() {
           { className: "label" },
           startTime.format(session.id),
           make("small", {
-            textContent: [duration(stats.game ? measured_ms : duration_ms), names || (session.device && ownName(session.device))]
+            textContent: [duration(stats.game ? measured_ms : duration_ms), session.run && !stats.game && far(session.run.meters), names || sensorOf(session)]
               .filter(Boolean)
               .join(" · "),
           }),
@@ -151,7 +158,7 @@ function showLegend(box, marks) {
 
 let shown = null;
 function showSession(session) {
-  if (session.id !== shown?.id) $("picture").hidden = true;
+  if (session.id !== shown?.id) $("picture").hidden = $("fit").hidden = $("distance").hidden = true;
   shown = session;
   $("session-games").textContent = session.games.map((g) => `${g.name} · ${duration(g.stats.measured_ms)}`).join(", ");
   showLegend($("legend"), session.marks);
@@ -180,7 +187,9 @@ function showSession(session) {
     }),
   );
   drawChart($("chart"), session);
+  showRunOf(session);
   showLevels(session.levels ?? []);
+  showEfforts(session.efforts ?? []);
 }
 
 // Levels of Geometry Dash
@@ -365,5 +374,28 @@ $("session-export").addEventListener("click", async () => {
     if (await invoke("export_session", { id: stats.chosen, russian: LANG === "ru" })) note(t("stats.exported"));
   } catch (error) {
     failed(error);
+  }
+});
+
+// The file for Strava and Garmin Connect
+
+$("fit-sport").append(...["cardio", "treadmill", "indoor_bike", "strength", "game", "other"].map((s) => new Option(t(`fit.sports.${s}`), s)));
+function fitSaved(saved) {
+  $("fit-note").textContent = t(saved ? "fit.saved" : "fit.note");
+  $("fit-sites").hidden = !saved;
+}
+$("fit-open").addEventListener("click", () => {
+  $("fit").hidden = !$("fit").hidden;
+  $("picture").hidden = $("distance").hidden = true;
+  $("fit-sport").value = shown.run ? "treadmill" : shown.efforts?.length ? "cardio" : shown.games.length ? "game" : "other";
+  fitSaved(false);
+  if (!$("fit").hidden) $("fit").scrollIntoView({ block: "nearest" });
+});
+$("fit-close").addEventListener("click", () => ($("fit").hidden = true));
+$("fit-save").addEventListener("click", async () => {
+  try {
+    if (await invoke("export_fit", { id: stats.chosen, sport: $("fit-sport").value })) fitSaved(true);
+  } catch (error) {
+    $("fit-note").textContent = `${t("stats.failed")} ${error}`;
   }
 });

@@ -15,6 +15,8 @@ struct FakeRadio {
     link: Mutex<Option<mpsc::Sender<LinkEvent>>>,
     scans: watch::Sender<usize>,
     connects: Mutex<u32>,
+    /// Connections made while there was one already. Real sensors refuse those.
+    doubles: Mutex<u32>,
 }
 
 impl FakeRadio {
@@ -26,6 +28,7 @@ impl FakeRadio {
             link: Mutex::new(None),
             scans: watch::Sender::new(0),
             connects: Mutex::new(0),
+            doubles: Mutex::new(0),
         })
     }
 
@@ -35,7 +38,7 @@ impl FakeRadio {
     }
 
     async fn beat(&self, bpm: u8) {
-        self.send(LinkEvent::Heart(vec![0, bpm])).await;
+        self.send(LinkEvent::Data(vec![0, bpm])).await;
     }
 
     fn drop_link(&self) {
@@ -63,14 +66,19 @@ impl Radio for FakeRadio {
             id: "strap".into(),
             name: Some("HRM 1".into()),
             rssi: Some(-50),
+            kind: Kind::Heart,
         }]
     }
     async fn known(&self, id: &str) -> bool {
         id == "strap" && *self.present.lock().unwrap()
     }
-    async fn connect(&self, _: &str) -> Result<Link, ConnectError> {
+    async fn connect(&self, _: &str, _: Kind) -> Result<Link, ConnectError> {
         *self.connects.lock().unwrap() += 1;
         (*self.result.lock().unwrap())?;
+        let old = self.link.lock().unwrap().clone();
+        if old.is_some_and(|link| !link.is_closed()) {
+            *self.doubles.lock().unwrap() += 1;
+        }
         let (tx, events) = mpsc::channel(8);
         *self.link.lock().unwrap() = Some(tx);
         Ok(Link {
@@ -257,4 +265,63 @@ async fn search_lists_sensors_and_stops_by_itself() {
     search.wait_for(|s| !s.active).await.unwrap();
     sleep(Duration::from_secs(1)).await;
     assert_eq!(*b.radio.scans.borrow(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sensor_changes_its_place_without_a_second_connection() {
+    let mut b = Bench::new();
+    let strap = || Source::Bluetooth {
+        id: "strap".into(),
+        name: "HRM 1".into(),
+    };
+    let extra = || crate::engine::Extra {
+        id: "strap".into(),
+        source: strap(),
+        max_hr: 180,
+    };
+    let mut members = b.engine.subscribe_members();
+    b.engine.switch(None, vec![extra()]);
+    for round in 1..=3 {
+        while b.radio.connects() < round * 2 - 1 {
+            sleep(POLL).await;
+        }
+        sleep(POLL).await;
+        b.radio.beat(90).await;
+        let heart = |m: &Vec<crate::engine::Member>| m.len() == 1 && m[0].heart.bpm == Some(90);
+        members.wait_for(heart).await.unwrap();
+
+        b.engine.switch(Some(strap()), Vec::new());
+        while b.radio.connects() < round * 2 {
+            sleep(POLL).await;
+        }
+        sleep(POLL).await;
+        b.radio.beat(91).await;
+        assert_eq!(b.until(Status::Connected).await.bpm, Some(91));
+        b.engine.switch(None, vec![extra()]);
+    }
+    assert_eq!(*b.radio.doubles.lock().unwrap(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_treadmill_that_stands_still_stays_connected() {
+    use crate::treadmill::{encode, Packet};
+    let mut b = Bench::new();
+    let mut belt = b.engine.subscribe_belt();
+    b.engine.set_treadmill(Some(Source::Bluetooth {
+        id: "strap".into(),
+        name: "N5".into(),
+    }));
+    b.linked().await;
+    let packet = Packet {
+        speed: Some(8.5),
+        ..Packet::default()
+    };
+    b.radio.send(LinkEvent::Data(encode(&packet))).await;
+    belt.wait_for(|b| b.speed == Some(8.5)).await.unwrap();
+    sleep(Duration::from_secs(300)).await;
+    assert_eq!(b.radio.connects(), 1);
+    assert_eq!(belt.borrow().status, Status::Connected);
+    b.radio.drop_link();
+    let lost = belt.wait_for(|b| b.status != Status::Connected).await;
+    assert_eq!(lost.unwrap().speed, None);
 }

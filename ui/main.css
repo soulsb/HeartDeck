@@ -392,6 +392,30 @@ details li + li { margin-top: 8px; }
 #phone-allow { max-width: 400px; margin: 0 auto 14px; font-size: 12.5px; color: var(--quiet); }
 #phone-more .actions { margin-top: -8px; }
 
+/* Several people */
+#people-list li + li { border-top: 1px solid var(--line); }
+#people-list b { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dot { flex: none; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15); }
+
+/* A run */
+#treadmill svg { flex: none; width: 26px; height: 26px; color: var(--accent); }
+#treadmill .inside { padding: 12px 16px 14px; border-top: 1px solid var(--line); }
+#run-numbers { font-variant-numeric: tabular-nums; }
+#splits-list li { display: grid; grid-template-columns: 120px 1fr 52px 86px; align-items: center; gap: 10px; padding: 4px 0; font-variant-numeric: tabular-nums; }
+#splits-list .track { height: 10px; border-radius: 5px; background: var(--control); overflow: hidden; }
+#splits-list i { display: block; height: 100%; border-radius: 5px; background: var(--accent); opacity: 0.45; }
+#splits-list .peak { opacity: 1; }
+#splits-list b { text-align: right; font-weight: 650; }
+#splits-list .quiet { text-align: right; }
+#session-run-record { margin-bottom: 8px; color: var(--accent); font-weight: 650; }
+
+/* Results of a workout */
+.efforts li { display: flex; align-items: center; gap: 12px; padding: 10px 16px; }
+.efforts li + li, #workout-efforts:not(:empty) { border-top: 1px solid var(--line); }
+.efforts b { font-size: 20px; line-height: 1.2; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+.efforts b small { font-weight: 400; }
+#workout-status { font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+
 /* History */
 .empty { padding: 72px 0; text-align: center; }
 .empty svg { width: 64px; height: 64px; margin-bottom: 12px; color: color-mix(in srgb, var(--quiet) 50%, var(--bg)); }
@@ -496,8 +520,8 @@ details li + li { margin-top: 8px; }
   .tiles { grid-template-columns: 1fr 1fr; }
   .going.live #hero { flex-wrap: wrap; }
   .going.live #now-game { flex-basis: 100%; text-align: left; }
-  #now-numbers { grid-auto-flow: row; grid-template-columns: 1fr 1fr; gap: 10px 0; }
-  #now-numbers div:nth-child(odd) { padding-left: 0; border: 0; }
+  :is(#now-numbers, #run-numbers, #runs-numbers, #session-run-numbers) { grid-auto-flow: row; grid-template-columns: 1fr 1fr; gap: 10px 0; }
+  :is(#now-numbers, #run-numbers, #runs-numbers, #session-run-numbers) div:nth-child(odd) { padding-left: 0; border: 0; }
   input[type="range"] { width: 160px; }
 }
 @media (prefers-reduced-motion: reduce) {

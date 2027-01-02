@@ -22,6 +22,10 @@ pub enum Scenario {
     Load,
     Spike,
     Dropout,
+    /// Four people at once, see `people.rs`. Here is only the first of them.
+    Friends,
+    /// A run, with a treadmill, see `treadmill.rs`.
+    Run,
 }
 
 /// What the pretend sensor does at one moment.
@@ -57,7 +61,11 @@ impl Scenario {
                 unreachable!("the remainder is smaller than the sum")
             }
             Scenario::Rest => worn(66.0 + wobble),
-            Scenario::Load => worn(75.0 + 90.0 * (t / 45.0).min(1.0) + wobble),
+            Scenario::Load | Scenario::Friends => worn(75.0 + 90.0 * (t / 45.0).min(1.0) + wobble),
+            Scenario::Run => {
+                let climb = 62.0 * (t / 100.0).min(1.0);
+                worn(92.0 + climb + 9.0 * ((t - 15.0) / 40.0).sin() + wobble)
+            }
             Scenario::Spike => {
                 let phase = f64::from(second % 20);
                 let jump = match phase {

@@ -31,8 +31,11 @@ use tokio::{
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::{
+    people::Person,
+    run,
     settings::Language,
     state::{HrState, Status},
+    workout::{self, Board},
 };
 
 const PORTS: std::ops::RangeInclusive<u16> = 47820..=47839;
@@ -90,6 +93,9 @@ pub fn new_key() -> String {
 pub struct Outputs {
     pub heart: watch::Receiver<HrState>,
     pub language: watch::Receiver<Language>,
+    pub workout: watch::Receiver<Option<workout::State>>,
+    pub run: watch::Receiver<Option<run::Board>>,
+    pub people: watch::Receiver<Vec<Person>>,
 }
 
 /// Stops when dropped or switched off.
@@ -293,6 +299,18 @@ fn router(feed: Feed) -> Router {
             file(JS, include_bytes!("../../../ui/awake.js")),
         )
         .route(
+            "/{key}/people.js",
+            file(JS, include_bytes!("../../../ui/people.js")),
+        )
+        .route(
+            "/{key}/signal.js",
+            file(JS, include_bytes!("../../../ui/signal.js")),
+        )
+        .route(
+            "/{key}/track.js",
+            file(JS, include_bytes!("../../../ui/track.js")),
+        )
+        .route(
             "/{key}/i18n.js",
             file(JS, include_bytes!("../../../ui/i18n.js")),
         )
@@ -361,6 +379,10 @@ struct Update {
     zone: Option<u8>,
     percent: Option<u16>,
     language: Language,
+    workout: Option<Board>,
+    run: Option<run::Board>,
+    /// Everybody, if there are several. With the names the user gave them.
+    people: Vec<Person>,
 }
 
 async fn stream(State(feed): State<Feed>, upgrade: WebSocketUpgrade) -> Response {
@@ -391,6 +413,13 @@ async fn push(mut socket: WebSocket, mut outputs: Outputs) {
                 zone: heart.zone,
                 percent: heart.percent,
                 language: *outputs.language.borrow_and_update(),
+                workout: outputs
+                    .workout
+                    .borrow_and_update()
+                    .as_ref()
+                    .map(|workout| workout.board.clone()),
+                run: outputs.run.borrow_and_update().clone(),
+                people: outputs.people.borrow_and_update().clone(),
             }
         };
         let Ok(json) = serde_json::to_string(&update) else {
@@ -407,6 +436,9 @@ async fn push(mut socket: WebSocket, mut outputs: Outputs) {
         tokio::select! {
             changed = outputs.heart.changed() => if changed.is_err() { return },
             changed = outputs.language.changed() => if changed.is_err() { return },
+            changed = outputs.workout.changed() => if changed.is_err() { return },
+            changed = outputs.run.changed() => if changed.is_err() { return },
+            changed = outputs.people.changed() => if changed.is_err() { return },
             _ = repeat.tick() => {}
             incoming = socket.recv() => if !matches!(incoming, Some(Ok(_))) { return },
         }
@@ -422,7 +454,11 @@ mod tests {
     };
 
     use super::*;
-    use crate::{hrs::Measurement, state::Publisher};
+    use crate::{
+        hrs::Measurement,
+        state::Publisher,
+        workout::{Plan, Workout},
+    };
 
     const KEY: &str = "abcdefghjkmn";
 
@@ -430,6 +466,9 @@ mod tests {
         phone: Phone,
         heart: watch::Sender<HrState>,
         language: watch::Sender<Language>,
+        workout: Workout,
+        run: watch::Sender<Option<run::Board>>,
+        people: watch::Sender<Vec<Person>>,
         port: u16,
     }
 
@@ -441,6 +480,9 @@ mod tests {
                 phone: Phone::default(),
                 heart,
                 language,
+                workout: Workout::default(),
+                run: watch::Sender::default(),
+                people: watch::Sender::default(),
                 port: 0,
             };
             bench.start(KEY).await;
@@ -451,6 +493,9 @@ mod tests {
             let outputs = Outputs {
                 heart: self.heart.subscribe(),
                 language: self.language.subscribe(),
+                workout: self.workout.subscribe(),
+                run: self.run.subscribe(),
+                people: self.people.subscribe(),
             };
             // Any free port, so that tests do not get in each other's way.
             self.phone.start(&Handle::current(), Some(0), key, outputs);
@@ -576,14 +621,15 @@ mod tests {
 
     #[tokio::test]
     async fn sends_the_pulse_without_the_name_of_the_sensor() {
-        let b = Bench::new().await;
+        let mut b = Bench::new().await;
         let publisher = Publisher::new(b.heart.clone());
         publisher.reset(None, Some("Belt 14491".into()), Status::Searching);
         b.beat(72);
         let mut socket = b.socket(KEY, None).await.unwrap();
         let first = next_json(&mut socket).await;
         let expected = serde_json::json!({
-            "status": "connected", "bpm": 72, "zone": 1, "percent": 39, "language": "ru"
+            "status": "connected", "bpm": 72, "zone": 1, "percent": 39, "language": "ru",
+            "run": null, "workout": null, "people": []
         });
         assert_eq!(first, expected);
         assert_eq!(b.wait(|s| s.clients == 1).await.clients, 1);
@@ -593,6 +639,12 @@ mod tests {
         assert_eq!(next_json(&mut socket).await["language"], "en");
         // Nothing changes, and the phone still hears that the computer is there.
         assert_eq!(next_json(&mut socket).await["bpm"], 150);
+        b.workout.start(Plan::default(), 0);
+        let workout = next_json(&mut socket).await["workout"].take();
+        assert_eq!(
+            (&workout["phase"], &workout["left_s"]),
+            (&"warm_up".into(), &300.into())
+        );
         drop(socket);
         b.wait(|s| s.clients == 0).await;
     }
@@ -629,6 +681,9 @@ mod tests {
         let outputs = Outputs {
             heart: watch::Sender::new(HrState::default()).subscribe(),
             language: watch::Sender::new(Language::Ru).subscribe(),
+            workout: Workout::default().subscribe(),
+            run: watch::Sender::default().subscribe(),
+            people: watch::Sender::default().subscribe(),
         };
         let mut phone = Phone::default();
         phone.start(&Handle::current(), Some(0), "", outputs);

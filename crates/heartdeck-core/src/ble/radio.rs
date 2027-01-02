@@ -25,10 +25,12 @@ use tokio::{
     time::{sleep, timeout, Instant},
 };
 
-use super::{Availability, ConnectError, Device, Link, LinkEvent, Radio, ScanGuard};
+use super::{Availability, ConnectError, Device, Kind, Link, LinkEvent, Radio, ScanGuard};
 
 const HEART_RATE_SERVICE: u16 = 0x180D;
 const HEART_RATE_MEASUREMENT: u16 = 0x2A37;
+const FITNESS_MACHINE_SERVICE: u16 = 0x1826;
+const TREADMILL_DATA: u16 = 0x2ACD;
 const BATTERY_LEVEL: u16 = 0x2A19;
 
 /// A sensor that has been silent for this long is not offered in the list.
@@ -44,6 +46,9 @@ type Seen = Arc<Mutex<HashMap<PeripheralId, Instant>>>;
 pub struct SystemRadio {
     adapter: AsyncMutex<Start>,
     scans: watch::Sender<usize>,
+    /// Connections that are being made. Some adapters connect badly while they scan, and another
+    /// sensor may be looked for at the same time.
+    connecting: watch::Sender<usize>,
     seen: Seen,
     /// The same failure repeats every second while there is no adapter; one line is enough.
     failure_logged: AtomicBool,
@@ -60,6 +65,7 @@ impl Default for SystemRadio {
         Self {
             adapter: AsyncMutex::new(Start::Not),
             scans: watch::Sender::new(0),
+            connecting: watch::Sender::new(0),
             seen: Seen::default(),
             failure_logged: AtomicBool::new(false),
         }
@@ -91,6 +97,7 @@ impl SystemRadio {
                 tokio::spawn(watch_adapter(
                     adapter.clone(),
                     self.scans.subscribe(),
+                    self.connecting.subscribe(),
                     self.seen.clone(),
                 ));
                 Ok(adapter)
@@ -150,16 +157,26 @@ impl Radio for SystemRadio {
             let Ok(Some(properties)) = peripheral.properties().await else {
                 continue;
             };
-            // On macOS the scan itself is filtered.
-            let is_sensor = cfg!(target_os = "macos")
+            let offers = |service| properties.services.contains(&uuid_from_u16(service));
+            // Many treadmills have a Bluetooth module that tells its service only after connecting.
+            let module = |name: &String| name.starts_with("FS-");
+            let kind = if offers(FITNESS_MACHINE_SERVICE)
                 || properties
-                    .services
-                    .contains(&uuid_from_u16(HEART_RATE_SERVICE));
-            if is_sensor {
+                    .service_data
+                    .contains_key(&uuid_from_u16(FITNESS_MACHINE_SERVICE))
+                || properties.local_name.as_ref().is_some_and(module)
+            {
+                Some(Kind::Treadmill)
+            } else {
+                // On macOS the scan itself is filtered.
+                (cfg!(target_os = "macos") || offers(HEART_RATE_SERVICE)).then_some(Kind::Heart)
+            };
+            if let Some(kind) = kind {
                 devices.push(Device {
                     id: id.to_string(),
                     name: properties.local_name.filter(|n| !n.trim().is_empty()),
                     rssi: properties.rssi,
+                    kind,
                 });
             }
         }
@@ -170,10 +187,11 @@ impl Radio for SystemRadio {
         self.find(id).await.is_some()
     }
 
-    async fn connect(&self, id: &str) -> Result<Link, ConnectError> {
+    async fn connect(&self, id: &str, kind: Kind) -> Result<Link, ConnectError> {
         let adapter = self.adapter().await.map_err(|_| ConnectError::Failed)?;
         let peripheral = self.find(id).await.ok_or(ConnectError::Failed)?;
-        let opened = open(&adapter, &peripheral).await;
+        let _quiet = ScanGuard::new(&self.connecting);
+        let opened = open(&adapter, &peripheral, kind).await;
         if opened.is_err() {
             let _ = timeout(GATT_TIMEOUT, peripheral.disconnect()).await;
         }
@@ -182,13 +200,20 @@ impl Radio for SystemRadio {
 }
 
 /// Turns scanning on and off and remembers when each device was last heard.
-async fn watch_adapter(adapter: Adapter, mut scans: watch::Receiver<usize>, seen: Seen) {
+async fn watch_adapter(
+    adapter: Adapter,
+    mut scans: watch::Receiver<usize>,
+    mut connecting: watch::Receiver<usize>,
+    seen: Seen,
+) {
     // Windows drops the part of the advertisement that holds the name when a filter is set.
     let filter = if cfg!(target_os = "windows") {
         ScanFilter::default()
     } else {
         ScanFilter {
-            services: vec![uuid_from_u16(HEART_RATE_SERVICE)],
+            services: [HEART_RATE_SERVICE, FITNESS_MACHINE_SERVICE]
+                .map(uuid_from_u16)
+                .into(),
         }
     };
     let Ok(mut events) = adapter.events().await else {
@@ -196,7 +221,8 @@ async fn watch_adapter(adapter: Adapter, mut scans: watch::Receiver<usize>, seen
     };
     let mut scanning = false;
     loop {
-        let wanted = *scans.borrow_and_update() > 0;
+        let quiet = *connecting.borrow_and_update() > 0;
+        let wanted = *scans.borrow_and_update() > 0 && !quiet;
         let mut retry = false;
         if wanted != scanning {
             let result = if wanted {
@@ -217,6 +243,12 @@ async fn watch_adapter(adapter: Adapter, mut scans: watch::Receiver<usize>, seen
         loop {
             tokio::select! {
                 changed = scans.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                    break;
+                }
+                changed = connecting.changed() => {
                     if changed.is_err() {
                         return;
                     }
@@ -248,7 +280,11 @@ async fn watch_adapter(adapter: Adapter, mut scans: watch::Receiver<usize>, seen
     }
 }
 
-async fn open(adapter: &Adapter, peripheral: &Peripheral) -> Result<Link, ConnectError> {
+async fn open(
+    adapter: &Adapter,
+    peripheral: &Peripheral,
+    kind: Kind,
+) -> Result<Link, ConnectError> {
     let failed = |error: btleplug::Error| {
         log::warn!("the sensor did not connect: {error}");
         ConnectError::Failed
@@ -269,10 +305,14 @@ async fn open(adapter: &Adapter, peripheral: &Peripheral) -> Result<Link, Connec
             .find(|c| c.uuid == uuid_from_u16(uuid))
             .cloned()
     };
-    let heart = find(HEART_RATE_MEASUREMENT).ok_or(ConnectError::Unsupported)?;
+    let measurement = match kind {
+        Kind::Heart => HEART_RATE_MEASUREMENT,
+        Kind::Treadmill => TREADMILL_DATA,
+    };
+    let data = find(measurement).ok_or(ConnectError::Unsupported)?;
     let battery = find(BATTERY_LEVEL);
     let mut values = peripheral.notifications().await.map_err(failed)?;
-    timeout(GATT_TIMEOUT, peripheral.subscribe(&heart))
+    timeout(GATT_TIMEOUT, peripheral.subscribe(&data))
         .await
         .map_err(|_| ConnectError::Failed)?
         .map_err(failed)?;
@@ -293,8 +333,8 @@ async fn open(adapter: &Adapter, peripheral: &Peripheral) -> Result<Link, Connec
                 },
                 value = values.next() => match value {
                     None => break,
-                    Some(value) if value.uuid == uuid_from_u16(HEART_RATE_MEASUREMENT) => {
-                        LinkEvent::Heart(value.value)
+                    Some(value) if value.uuid == uuid_from_u16(measurement) => {
+                        LinkEvent::Data(value.value)
                     }
                     Some(value) if value.uuid == uuid_from_u16(BATTERY_LEVEL) => {
                         match value.value.first() {

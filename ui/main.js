@@ -84,9 +84,11 @@ function connect({ id, name }) {
   invoke("set_source", { source: { kind: "bluetooth", id, name } });
   invoke("search_sensors", { on: false });
 }
+/** The state of a sensor that is shown next to the main one. */
+const friendState = (id) => friends.find((friend) => friend.id === id)?.heart;
 const stateOf = (device) =>
   device.id !== usedId()
-    ? t("sensor_off")
+    ? t(friendState(device.id) ? `status.${friendState(device.id).status}` : "sensor_off")
     : [t(`status.${heart.status}`), heart.battery !== null && `${heart.battery}%`].filter(Boolean).join(" · ");
 
 const listKnown = onceFor((devices, used) => {
@@ -99,18 +101,29 @@ const listKnown = onceFor((devices, used) => {
       const label = `${t("sensor_about")}: ${nameOf(device)}`;
       const about = make("button", { className: "about", ariaLabel: label, title: t("sensor_about") }, make("i", { textContent: "i" }));
       about.addEventListener("click", () => showDevice(device.id));
-      return make("li", { className: device.id === used ? "on" : "" }, use, about);
+      return make("li", { className: device.id === used || device.together ? "on" : "" }, use, about);
     }),
   );
 });
 // Rebuilt only when the content changes, so a click never lands on a button that is being replaced.
-const listFound = onceFor((found) => {
+const listFound = onceFor((found, used) => {
   $("sensors").replaceChildren(
-    ...found.map(({ id, name }) => {
-      const title = name ?? `${t("sensor_unnamed")} ${id.slice(-5)}`;
+    ...found.map(({ id, name, kind }) => {
+      const title = name ?? `${t(kind === "treadmill" ? "run.treadmill" : "sensor_unnamed")} ${id.slice(-5)}`;
       const button = make("button", { textContent: t("sensor_connect") });
-      button.addEventListener("click", () => connect({ id, name: title }));
-      return make("li", {}, icon(guessKind(title)), make("span", { className: "label", textContent: title }), button);
+      const treadmill = kind === "treadmill";
+      button.addEventListener("click", () => (treadmill ? connectTreadmill : connect)({ id, name: title }));
+      const row = make("li", {}, icon(treadmill ? "treadmill" : guessKind(title)), make("span", { className: "label", textContent: title }), button);
+      if (used && !treadmill) {
+        // The first choice stays with the user, the next sensors are often of somebody else.
+        const add = make("button", { textContent: t("people.add") });
+        add.addEventListener("click", () => {
+          invoke("add_friend", { id, name: title });
+          invoke("search_sensors", { on: false });
+        });
+        button.before(add);
+      }
+      return row;
     }),
   );
 });
@@ -154,8 +167,8 @@ function showPulse() {
   listKnown(devices, usedId());
   for (const note of $("known").querySelectorAll("small")) note.textContent = stateOf({ id: note.dataset.device });
 
-  const found = search.devices.filter(({ id }) => !devices.some((d) => d.id === id));
-  listFound(found);
+  const found = search.devices.filter(({ id }) => !devices.some((d) => d.id === id) && id !== app.treadmill?.id);
+  listFound(found, usedId());
   const note = search.problem
     ? `${t(`status.${search.problem}`)}. ${t(`hint.${search.problem}`)}`
     : found.length ? "" : t("sensor_none");
@@ -164,6 +177,8 @@ function showPulse() {
   $("found").querySelector(".spinner").hidden = !search.active;
   $("search-stop").hidden = !search.active;
   layoutNow();
+  showPeople();
+  showTreadmill();
   updateDevice();
 }
 function showRate() {
@@ -187,6 +202,8 @@ function showDevice(id) {
   $("device").hidden = id === null;
   if (id === null) return showPulse();
   layoutNow();
+  showPeople();
+  showTreadmill();
   $("device-alias").value = device().alias;
   $("device-alias").placeholder = device().name;
   $("content").scrollTop = 0;
@@ -200,10 +217,11 @@ function updateDevice() {
   const kind = kindOf(now);
   $("device-icon").firstElementChild.setAttribute("href", `#i-${kind === "other" ? "heart" : kind}`);
   $("device-title").textContent = nameOf(now);
-  $("device-status").textContent = t(used ? `status.${heart.status}` : "sensor_off");
+  $("device-status").textContent = used ? t(`status.${heart.status}`) : stateOf(now);
   $("device-kind").value = kind;
   $("device-battery-row").hidden = !used || heart.battery === null;
   $("device-battery").textContent = `${heart.battery}%`;
+  showShare(now, used);
   $("device-tip").textContent = t(`tip.${kind}`);
   $("device-connect").textContent = t(used ? "device.disconnect" : "device.connect");
   $("device-connect").classList.toggle("primary", !used);
@@ -212,6 +230,34 @@ function describe(change) {
   const { id, alias, kind } = { ...device(), ...change };
   invoke("describe_device", { id, alias, kind });
 }
+const share = (change) => {
+  const { id, together, color, age } = Object.assign(device(), change);
+  invoke("share_device", { id, together, color, age });
+};
+const showShare = (now, used) => {
+  const others = friends.length > 0;
+  $("device-people").hidden = used && !others;
+  $("device-together-row").hidden = used;
+  $("device-together").checked = now.together;
+  const waits = now.together && !used && others && !friendState(now.id) && app.source?.kind !== "simulator";
+  $("device-together-note").textContent = t(waits ? "people.limit" : "people.on_note");
+  $("device-color-row").hidden = !used && !now.together;
+  for (const [i, button] of [...$("device-colors").children].entries()) button.ariaChecked = String(i === now.color);
+  $("device-age-row").hidden = used || !now.together;
+  setField($("device-age"), now.age ?? "");
+};
+$("device-colors").append(
+  ...PEOPLE_COLORS.map((color, i) => {
+    const button = make("button", { role: "radio", ariaLabel: t("people.colors")[i], title: t("people.colors")[i] });
+    button.style.background = color;
+    button.addEventListener("click", () => share({ color: i }));
+    return button;
+  }),
+);
+$("device-together").addEventListener("change", (e) => share({ together: e.target.checked }));
+$("device-age").addEventListener("change", ({ target }) => {
+  if (target.checkValidity()) share({ age: target.value ? Math.round(Number(target.value)) : null });
+});
 $("device-back").addEventListener("click", () => showDevice(null));
 $("device-alias").addEventListener("input", (e) => describe({ alias: e.target.value }));
 $("device-alias").addEventListener("keydown", (e) => e.key === "Enter" && e.target.blur());
@@ -232,7 +278,7 @@ $("system-settings").addEventListener("click", (e) =>
   invoke("open_bluetooth_settings", { permission: e.target.dataset.permission === "true" }),
 );
 const simulate = (scenario) => invoke("set_source", { source: { kind: "simulator", scenario } });
-$("scenario").append(...["tour", "rest", "load", "spike", "dropout"].map((s) => new Option(t(`scenario.${s}`), s)));
+$("scenario").append(...["tour", "rest", "load", "spike", "dropout", "friends", "run"].map((s) => new Option(t(`scenario.${s}`), s)));
 $("scenario").ariaLabel = t("demo_scenario");
 $("scenario").addEventListener("change", (e) => simulate(e.target.value));
 $("demo-on").addEventListener("click", () => simulate("tour"));
@@ -261,6 +307,40 @@ function onHeart(state) {
   if (!same || (before.bpm === null) !== (state.bpm === null)) showPulse();
   else if (before.bpm !== state.bpm) showRate();
 }
+let friends = [];
+let people = [];
+function onFriends(next) {
+  const before = friends;
+  friends = next;
+  const state = (list) => JSON.stringify(list.map(({ id, heart }) => [id, heart.status]));
+  if (state(before) !== state(friends)) showPulse();
+}
+/** Everybody at once, under the heart rate of the user. */
+function onPeople(next) {
+  people = next;
+  showPeople();
+}
+function showPeople() {
+  $("people").hidden = people.length === 0 || openDevice !== null || sensorsOpen || !app?.onboarded;
+  if ($("people").hidden) return;
+  listPeople(people.map(({ name, color }) => ({ name, color })));
+  for (const [i, row] of [...$("people-list").children].entries()) {
+    const { bpm, zone, status } = people[i];
+    const [note, value] = [row.querySelector("small"), row.querySelector("b")];
+    const text = bpm === null ? t(`status.${status}`) : `${t(`zone.${zone}`)}, ${t("stats.zone").toLowerCase()} ${zone}`;
+    if (note.textContent !== text) note.textContent = text;
+    if (value.textContent !== String(bpm ?? "–")) value.textContent = bpm ?? "–";
+  }
+}
+const listPeople = onceFor((list) =>
+  $("people-list").replaceChildren(
+    ...list.map((person, i) => {
+      const dot = make("i", { className: "dot" });
+      dot.style.background = PEOPLE_COLORS[person.color];
+      return make("li", { className: "item" }, dot, make("span", { className: "label" }, personName(person, i), make("small")), make("b"));
+    }),
+  ),
+);
 function onSearch(next) {
   search = next;
   showPulse();
@@ -281,6 +361,7 @@ function onApp(next) {
   if (session) showNow();
   onOptions(app);
   onExtras(app);
+  onPlan(app);
   $("phone-on").checked = app.phone.on;
 }
 
@@ -314,6 +395,11 @@ addEventListener("DOMContentLoaded", async () => {
   await listen("app", onApp);
   await listen("search", onSearch);
   await listen("show", (show) => onChallenge(show.challenge));
+  await listen("workout", onWorkout);
+  await listen("people", onPeople);
+  await listen("belt", onBelt);
+  await listen("run", onRun);
+  await listen("members", onFriends);
   await listen("server", onServer);
   await listen("phone", onPhone);
   await listen("views", onViews);
@@ -324,6 +410,11 @@ addEventListener("DOMContentLoaded", async () => {
     onHeart(now.heart);
     onSearch(now.search);
     onServer(now.server);
+    onWorkout(now.workout);
+    onFriends(now.members);
+    onPeople(now.people);
+    onBelt(now.belt);
+    onRun(now.run);
     onPhone(now.phone);
   };
   // The program sends nothing while the window is closed.

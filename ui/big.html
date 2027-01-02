@@ -12,6 +12,11 @@
     <link rel="stylesheet" href="big.css" />
   </head>
   <body>
+    <header id="workout" hidden>
+      <p id="part"></p>
+      <strong id="left" role="timer"></strong>
+      <p id="advice"></p>
+    </header>
     <main id="live" hidden>
       <strong id="bpm"></strong>
       <p id="effort">
@@ -21,6 +26,25 @@
       </p>
       <ol id="zones" aria-hidden="true"><li>1</li><li>2</li><li>3</li><li>4</li><li>5</li></ol>
     </main>
+    <section id="run" hidden>
+      <div id="track">
+        <svg id="oval" aria-hidden="true"></svg>
+        <div id="inside">
+          <p id="run-zone"></p>
+          <strong id="run-bpm"></strong>
+          <p id="run-lap"></p>
+        </div>
+      </div>
+      <dl id="run-numbers">
+        <div class="far"><dd><span id="run-km"></span> <small data-t="run.km"></small></dd></div>
+        <div><dt id="run-pace-name"></dt><dd id="run-pace"></dd></div>
+        <div><dt data-t="stats.time"></dt><dd id="run-time"></dd></div>
+        <div><dt data-t="run.speed"></dt><dd id="run-speed"></dd></div>
+        <div id="run-incline-box"><dt data-t="run.incline"></dt><dd id="run-incline"></dd></div>
+      </dl>
+    </section>
+    <div id="cheer" role="status" hidden><strong></strong><p></p><p class="change"></p></div>
+    <ul id="people" hidden></ul>
     <main id="quiet">
       <h1 id="status" role="status"></h1>
       <p id="hint"></p>
@@ -28,6 +52,9 @@
     <p id="tap" data-t="big.tap" hidden></p>
     <script src="i18n.js"></script>
     <script src="awake.js"></script>
+    <script src="people.js"></script>
+    <script src="track.js"></script>
+    <script src="signal.js"></script>
     <script src="big.js"></script>
   </body>
 </html>
