@@ -10,7 +10,7 @@ Your heart rate goes from the phone to the computer and nowhere else. No account
 
 | | |
 | --- | --- |
-| **Android** 8 or later | Open the [download page](https://github.com/soulsb/HeartDeck/releases/latest) on your phone and get `HeartDeck-Android.apk`. Android asks whether the browser may install apps: allow it |
+| **Android** 10 or later | Open the [download page](https://github.com/soulsb/HeartDeck/releases/latest) on your phone and get `HeartDeck-Android.apk`. Android asks whether the browser may install apps: allow it |
 | **iPhone** with iOS 17 or later | The app is ready but not in the App Store or TestFlight yet. The link will appear here |
 | **Apple Watch** | Comes together with the app for iPhone |
 

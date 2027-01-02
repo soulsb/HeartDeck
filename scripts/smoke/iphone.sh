@@ -14,9 +14,17 @@ simulator() {
 }
 phone=$(simulator "iPhone 17 Pro")
 watch=$(simulator "Apple Watch Series")
-xcrun simctl boot "$phone"
-xcodebuild test -quiet -project mobile/ios/HeartDeck.xcodeproj -scheme HeartDeck -destination "id=$phone" \
-  -derivedDataPath mobile/ios/build/derived
+step() { echo "$(date +%T) $1"; }
+xcrun simctl boot "$phone" &
+step "Building"
+xcodebuild build-for-testing -quiet -project mobile/ios/HeartDeck.xcodeproj -scheme HeartDeck \
+  -destination "id=$phone" -derivedDataPath mobile/ios/build/derived
+step "Waiting for the simulator"
+xcrun simctl bootstatus "$phone" > /dev/null
+step "Tests"
+xcodebuild test-without-building -quiet -project mobile/ios/HeartDeck.xcodeproj -scheme HeartDeck \
+  -destination "id=$phone" -derivedDataPath mobile/ios/build/derived
+step "The app"
 
 target/debug/examples/computer 47820 abcdefghjkmn > computer.log 2>&1 &
 computer=$!

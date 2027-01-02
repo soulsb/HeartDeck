@@ -10,7 +10,7 @@
 
 | | |
 | --- | --- |
-| **Android** 8 и новее | Открой на телефоне [страницу загрузки](https://github.com/soulsb/HeartDeck/releases/latest) и скачай `HeartDeck-Android.apk`. Android спросит, можно ли ставить приложения из браузера: разреши |
+| **Android** 10 и новее | Открой на телефоне [страницу загрузки](https://github.com/soulsb/HeartDeck/releases/latest) и скачай `HeartDeck-Android.apk`. Android спросит, можно ли ставить приложения из браузера: разреши |
 | **iPhone** с iOS 17 и новее | Приложение готово, но в App Store и TestFlight его пока нет. Ссылка появится здесь |
 | **Apple Watch** | Ставится вместе с приложением для iPhone |
 

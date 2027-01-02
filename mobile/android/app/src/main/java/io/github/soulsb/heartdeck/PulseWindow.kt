@@ -12,6 +12,7 @@ import android.view.WindowManager
 import android.widget.TextView
 
 /** The small heart rate above a game. Can be dragged anywhere and stays there. */
+@SuppressLint("RtlHardcoded") // Its place is counted from the left in every language.
 class PulseWindow(private val context: Context, private val store: Store) {
     private val manager = context.getSystemService(WindowManager::class.java)
     private var view: View? = null

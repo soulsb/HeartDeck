@@ -33,11 +33,7 @@ class PulseService : Service(), Source.Listener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(1, notification(Now.state), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        } else {
-            startForeground(1, notification(Now.state))
-        }
+        startForeground(1, notification(Now.state), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         when (intent?.action) {
             STOP -> {
                 stopSelf()

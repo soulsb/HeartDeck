@@ -9,7 +9,7 @@ android {
     defaultConfig {
         // The same for the phone and the watch, as Google Play expects.
         applicationId = "io.github.soulsb.heartdeck"
-        minSdk = 26
+        minSdk = 29
         targetSdk = 36
         versionCode = rootProject.extra["versionCode"] as Int
         versionName = rootProject.extra["versionName"] as String
@@ -45,6 +45,8 @@ android {
         warningsAsErrors = true
         // New versions appear every week, and that is no reason for a failed check.
         disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable", "OldTargetApi")
+        // Older phones skip attributes that they do not know, and nothing here depends on them.
+        disable += "UnusedAttribute"
     }
 }
 

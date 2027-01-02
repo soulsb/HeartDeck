@@ -210,7 +210,7 @@ class MainActivity : Activity() {
         }
         // Old versions of Android find nothing while the location is off, and do not say so.
         val location = getSystemService(LocationManager::class.java)
-        if (Build.VERSION.SDK_INT in 28..30 && location?.isLocationEnabled == false) {
+        if (Build.VERSION.SDK_INT <= 30 && location?.isLocationEnabled == false) {
             return tell(R.string.location_off, Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
         }
         search.start()
