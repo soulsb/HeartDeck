@@ -54,9 +54,9 @@ function drawPicture(canvas, session, shape) {
 
   drawLogo(context, edge, 84, 92, brand, detail);
   text("HeartDeck", edge + 116, 148, 54, { weight: 800 });
-  const { stats, games } = session;
+  const { stats, games, run } = session;
   const date = startTime.format(session.id);
-  const title = games.map((game) => game.name).join(", ");
+  const title = games.map((game) => game.name).join(", ") || (run ? t("run.title") : "");
   if (tall) {
     text(title || date, edge, 330, 72, { weight: 750, room: width - 2 * edge });
     if (title) text(date, edge, 400, 40, { color: QUIET });
@@ -67,10 +67,15 @@ function drawPicture(canvas, session, shape) {
 
   const big = tall ? 380 : 280;
   const base = tall ? 800 : 480;
-  const used = text(stats.max, edge - 10, base, big, { weight: 800 });
-  text(t("picture.peak"), edge + used + 16, base - big * 0.36, 60, { color: brand, weight: 750 });
-  text(t("bpm"), edge + used + 16, base - 6, 48, { color: QUIET });
-  const facts = [
+  // Of a run the distance is what people tell each other.
+  const used = text(run ? km(run.meters) : stats.max, edge - 10, base, big, { weight: 800, room: tall ? 800 : 660 });
+  if (!run) text(t("picture.peak"), edge + used + 16, base - big * 0.36, 60, { color: brand, weight: 750 });
+  text(t(run ? "run.km" : "bpm"), edge + used + 16, base - 6, run ? 72 : 48, run ? { color: brand, weight: 750 } : { color: QUIET });
+  const facts = run ? [
+    [paceText(run.pace), t("run.average")],
+    [clock(run.moving_ms), t("stats.time")],
+    [stats.average, t("picture.pulse")],
+  ] : [
     [stats.average, t("stats.average")],
     [stats.min, t("stats.min")],
     [clock(stats.measured_ms), t("stats.time")],
@@ -130,7 +135,7 @@ function showPicture(on) {
   drawPicture(canvas, shown, pictureShape());
 }
 $("picture-open").addEventListener("click", () => {
-  $("fit").hidden = true;
+  $("fit").hidden = $("distance").hidden = true;
   showPicture($("picture").hidden);
   $("picture").scrollIntoView({ block: "nearest" });
 });

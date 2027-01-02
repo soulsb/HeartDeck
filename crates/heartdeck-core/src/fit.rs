@@ -54,6 +54,40 @@ pub struct Lap {
     pub summary: Option<Summary>,
 }
 
+/// Where a run was at a moment.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spot {
+    /// Milliseconds from the start of the session.
+    pub at: u64,
+    pub meters: f64,
+    /// Meters per second.
+    pub speed: Option<f64>,
+    /// Percent.
+    pub incline: Option<f64>,
+}
+
+/// The place at any moment. `None` without a run.
+pub fn place(course: &[Spot], at: u64) -> Option<Spot> {
+    let next = course.partition_point(|spot| spot.at <= at);
+    let (Some(before), after) = (course[..next].last(), course.get(next)) else {
+        return course.first().map(|first| Spot {
+            at,
+            meters: first.meters,
+            speed: Some(0.0),
+            incline: first.incline,
+        });
+    };
+    let meters = after.map_or(before.meters, |after| {
+        let part = (at - before.at) as f64 / (after.at - before.at) as f64;
+        before.meters + part * (after.meters - before.meters)
+    });
+    Some(Spot {
+        at,
+        meters,
+        ..*before
+    })
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Activity {
     /// Unix milliseconds.
@@ -64,6 +98,12 @@ pub struct Activity {
     pub summary: Option<Summary>,
     pub laps: Vec<Lap>,
     pub beats: Vec<(u64, u16)>,
+    /// Empty if it was not a run.
+    pub course: Vec<Spot>,
+    /// Meters up.
+    pub climb: f64,
+    /// A lap ends with a full kilometer.
+    pub by_distance: bool,
 }
 
 /// 1989-12-31 in Unix seconds.
@@ -80,6 +120,7 @@ enum Value<'a> {
     Enum(u8),
     U8(u8),
     U16(u16),
+    I16(i16),
     U32(u32),
     /// Zero means no value.
     U32z(u32),
@@ -91,6 +132,7 @@ impl Value<'_> {
         match self {
             Self::Enum(v) | Self::U8(v) => vec![*v],
             Self::U16(v) => v.to_le_bytes().into(),
+            Self::I16(v) => v.to_le_bytes().into(),
             Self::U32(v) | Self::U32z(v) => v.to_le_bytes().into(),
             Self::Text(v) => [v.as_bytes(), &[0]].concat(),
         }
@@ -100,6 +142,7 @@ impl Value<'_> {
         match self {
             Self::Enum(_) => 0x00,
             Self::U8(_) => 0x02,
+            Self::I16(_) => 0x83,
             Self::U16(_) => 0x84,
             Self::U32(_) => 0x86,
             Self::U32z(_) => 0x8C,
@@ -182,6 +225,17 @@ fn rates(summary: Option<Summary>, fields: [u8; 3]) -> [(u8, Value<'static>); 3]
     ]
 }
 
+/// Distance, average speed and the same speed in the field that has more room.
+fn distance(meters: f64, seconds: u32, fields: [u8; 3]) -> [(u8, Value<'static>); 3] {
+    let speed = meters / f64::from(seconds.max(1)) * 1000.0;
+    let [a, b, c] = fields;
+    [
+        (a, Value::U32((meters * 100.0).round() as u32)),
+        (b, Value::U16(speed.round().min(65_000.0) as u16)),
+        (c, Value::U32(speed.round() as u32)),
+    ]
+}
+
 fn rate(bpm: u16) -> u8 {
     bpm.min(254) as u8
 }
@@ -214,6 +268,11 @@ pub fn encode(activity: &Activity) -> Vec<u8> {
         to - from - paused.sum::<u32>()
     };
     let (sport, sub_sport) = activity.sport.codes();
+    let course = &activity.course;
+    // The format counts whole seconds, and so do the places.
+    let ms = |at: u32| ((u64::from(at) + EPOCH) * 1000).saturating_sub(activity.start);
+    let start_m = place(course, ms(first)).map_or(0.0, |spot| spot.meters);
+    let meters = |at: u32| place(course, ms(at)).map_or(0.0, |spot| spot.meters - start_m);
 
     let mut file = Writer::default();
     file.message(
@@ -242,7 +301,16 @@ pub fn encode(activity: &Activity) -> Vec<u8> {
             file.timer(*from, false);
             file.timer(*to, true);
         }
-        file.message(20, &[(253, Value::U32(*at)), (3, Value::U8(*bpm))]);
+        let mut fields = vec![(253, Value::U32(*at)), (3, Value::U8(*bpm))];
+        if let Some(spot) = place(course, ms(*at)) {
+            let speed = spot.speed.unwrap_or_default();
+            fields.extend(distance(speed, 1, [5, 6, 73]));
+            fields[2].1 = Value::U32((meters(*at) * 100.0).round() as u32);
+            if let Some(incline) = spot.incline {
+                fields.push((9, Value::I16((incline * 100.0).round() as i16)));
+            }
+        }
+        file.message(20, &fields);
     }
     file.timer(last, false);
 
@@ -264,48 +332,59 @@ pub fn encode(activity: &Activity) -> Vec<u8> {
         };
         let ends = i + 1 == laps.len();
         let [min, average, max] = rates(lap.summary, [63, 15, 16]);
-        file.message(
-            19,
-            &[
-                (254, Value::U16(i as u16)),
-                (253, Value::U32(*to)),
-                (0, Value::Enum(9)),
-                (1, Value::Enum(1)),
-                (2, Value::U32(*from)),
-                (7, Value::U32((to - from) * 1000)),
-                (8, Value::U32(going(*from, *to) * 1000)),
-                min,
-                average,
-                max,
-                (23, Value::Enum(intensity)),
-                (24, Value::Enum(if ends { 7 } else { 1 })),
-                (25, Value::Enum(sport)),
-                (39, Value::Enum(sub_sport)),
-            ],
-        );
-    }
-    let [min, average, max] = rates(activity.summary, [64, 16, 17]);
-    let going = going(first, last) * 1000;
-    file.message(
-        18,
-        &[
-            (254, Value::U16(0)),
-            (253, Value::U32(last)),
-            (0, Value::Enum(8)),
+        let mut fields = vec![
+            (254, Value::U16(i as u16)),
+            (253, Value::U32(*to)),
+            (0, Value::Enum(9)),
             (1, Value::Enum(1)),
-            (2, Value::U32(first)),
-            (5, Value::Enum(sport)),
-            (6, Value::Enum(sub_sport)),
-            (7, Value::U32((last - first) * 1000)),
-            (8, Value::U32(going)),
+            (2, Value::U32(*from)),
+            (7, Value::U32((to - from) * 1000)),
+            (8, Value::U32(going(*from, *to) * 1000)),
             min,
             average,
             max,
-            (25, Value::U16(0)),
-            (26, Value::U16(laps.len() as u16)),
-            (28, Value::Enum(0)),
-        ],
-    );
+            (23, Value::Enum(intensity)),
+            (
+                24,
+                Value::Enum(match (ends, activity.by_distance) {
+                    (true, _) => 7,
+                    (_, true) => 2,
+                    _ => 1,
+                }),
+            ),
+            (25, Value::Enum(sport)),
+            (39, Value::Enum(sub_sport)),
+        ];
+        if !course.is_empty() {
+            let length = meters(*to) - meters(*from);
+            fields.extend(distance(length, going(*from, *to), [9, 13, 110]));
+        }
+        file.message(19, &fields);
+    }
+    let [min, average, max] = rates(activity.summary, [64, 16, 17]);
+    let going = going(first, last) * 1000;
+    let mut fields = vec![
+        (254, Value::U16(0)),
+        (253, Value::U32(last)),
+        (0, Value::Enum(8)),
+        (1, Value::Enum(1)),
+        (2, Value::U32(first)),
+        (5, Value::Enum(sport)),
+        (6, Value::Enum(sub_sport)),
+        (7, Value::U32((last - first) * 1000)),
+        (8, Value::U32(going)),
+        min,
+        average,
+        max,
+        (25, Value::U16(0)),
+        (26, Value::U16(laps.len() as u16)),
+        (28, Value::Enum(0)),
+    ];
+    if !course.is_empty() {
+        fields.extend(distance(meters(last), going / 1000, [9, 14, 124]));
+        fields.push((22, Value::U16(activity.climb.round().min(65_000.0) as u16)));
+    }
+    file.message(18, &fields);
     file.message(
         34,
         &[
@@ -356,6 +435,9 @@ mod tests {
             }),
             laps,
             beats,
+            course: Vec::new(),
+            climb: 0.0,
+            by_distance: false,
         }
     }
 
@@ -458,5 +540,61 @@ mod tests {
             .filter(|(k, _)| *k == MesgNum::Event)
             .count();
         assert_eq!(events, 4);
+    }
+
+    #[test]
+    fn a_run_has_distance_speed_and_incline() {
+        let beats = (0..=300).map(|s| (s * 1000, 150)).collect();
+        // Two minutes of standing at the start, then 12 km/h.
+        let spot = |at: u64, meters, speed| Spot {
+            at: at * 1000,
+            meters,
+            speed: Some(speed),
+            incline: Some(-1.5),
+        };
+        let speed = 12.0 / 3.6;
+        let run = Activity {
+            sport: Sport::Treadmill,
+            course: vec![
+                spot(0, 0.0, 0.0),
+                spot(120, 0.0, speed),
+                spot(300, 600.0, speed),
+            ],
+            climb: 7.0,
+            by_distance: true,
+            ..activity(
+                beats,
+                vec![
+                    lap(0, 210_000, LapKind::Active),
+                    lap(210_000, 300_000, LapKind::Active),
+                ],
+            )
+        };
+        let messages = read(&run);
+        let all = |kind: MesgNum| -> Vec<_> {
+            let mine = messages.iter().filter(|(k, _)| *k == kind);
+            mine.map(|(_, fields)| fields).collect()
+        };
+        let number = |fields: &BTreeMap<String, Read>, name: &str| match &fields[name] {
+            Read::Float64(number) => *number,
+            other => panic!("{other:?} is not a number"),
+        };
+        let records = all(MesgNum::Record);
+        assert_eq!(number(records[60], "distance"), 0.0);
+        assert!((number(records[210], "distance") - 300.0).abs() < 2.0);
+        assert!((number(records[210], "enhanced_speed") - speed).abs() < 0.001);
+        assert_eq!(number(records[210], "grade"), -1.5);
+        let laps = all(MesgNum::Lap);
+        let lengths: Vec<_> = laps
+            .iter()
+            .map(|lap| number(lap, "total_distance"))
+            .collect();
+        assert!((lengths[0] - 300.0).abs() < 2.0 && (lengths[1] - 300.0).abs() < 2.0);
+        assert_eq!(laps[0]["lap_trigger"], Read::String("distance".into()));
+        let session = all(MesgNum::Session)[0];
+        assert!((number(session, "total_distance") - 600.0).abs() < 2.0);
+        assert!((number(session, "enhanced_avg_speed") - 2.0).abs() < 0.02);
+        assert_eq!(session["total_ascent"], Read::UInt16(7));
+        assert_eq!(session["sub_sport"], Read::String("treadmill".into()));
     }
 }

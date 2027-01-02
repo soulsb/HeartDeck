@@ -11,6 +11,7 @@ function show(state) {
   if (crowd) return;
   const bpm = state?.bpm ?? null;
   const live = bpm !== null;
+  if (running) return showRunPulse(state, live);
   $("live").hidden = !live;
   $("quiet").hidden = live;
   if (live) {
@@ -73,6 +74,73 @@ function personTile(person, i) {
   return tile;
 }
 
+// A run on a treadmill
+
+let running = false;
+let track = null;
+/** The last kilometer that was celebrated. `null` right after connecting, as with the signals. */
+let cheered = null;
+function showRun(run) {
+  const on = Boolean(run) && !crowd;
+  if (running !== on) {
+    running = on;
+    document.body.classList.toggle("running", on);
+    $("run").hidden = !on;
+    if (on) {
+      $("live").hidden = $("quiet").hidden = true;
+      delete document.body.dataset.zone;
+      track ??= createTrack($("oval"));
+    } else track?.stop();
+  }
+  if (!run) {
+    cheered = cheered === null ? null : 0;
+    return;
+  }
+  const { number, seconds, change } = run.kilometer;
+  if (cheered !== null && number > cheered) cheer(number, seconds, change, run.sound);
+  cheered = number;
+  if (!on) return;
+  track.move(run.meters, run.moving ? run.speed : 0);
+  setText("run-km", km(run.meters));
+  setText("run-lap", t(run.speed === null ? "run.lost" : run.moving ? "run.lap" : "run.pause").replace("{n}", Math.floor(run.meters / LAP_M) + 1));
+  // Standing, the pace of the whole run says more.
+  setText("run-pace-name", t(run.moving ? "run.pace" : "run.average"));
+  setText("run-pace", paceText(run.moving ? run.pace : run.average));
+  setText("run-time", runTime(run.seconds));
+  setText("run-speed", run.speed === null ? "–" : oneDigit.format(run.speed));
+  setText("run-incline", run.incline === null ? "–" : `${oneDigit.format(run.incline)}%`);
+  $("run-numbers").classList.toggle("hilly", Boolean(run.incline) || run.climb > 0);
+}
+function showRunPulse(state, live) {
+  setText("run-bpm", live ? state.bpm : "–");
+  setText("run-zone", live ? `${state.zone} · ${t(`zone.${state.zone}`)}` : t(state ? `status.${state.status}` : "big.offline"));
+  const zone = live ? String(state.zone) : "";
+  if ($("run").dataset.zone !== zone) $("run").dataset.zone = zone;
+}
+let cheerEnd = null;
+function cheer(number, seconds, change, sound) {
+  if (sound) playSignal("kilometer");
+  const box = $("cheer");
+  const [far, time, better] = box.querySelectorAll("strong, p");
+  far.textContent = `${number} ${t("run.km")}`;
+  time.textContent = paceText(seconds);
+  better.textContent = change === null ? "" : change === 0 ? t("run.same") : t(change < 0 ? "run.faster" : "run.slower").replace("{n}", Math.abs(change));
+  box.hidden = false;
+  clearTimeout(cheerEnd);
+  cheerEnd = setTimeout(() => (box.hidden = true), 4500);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for (const old of box.querySelectorAll("i")) old.remove();
+  box.animate([{ clipPath: "circle(0% at 50% 50%)", easing: "ease-out" }, { clipPath: "circle(75% at 50% 50%)", offset: 0.1, easing: "linear" }, { clipPath: "circle(75% at 50% 50%)", offset: 0.92, easing: "ease-in" }, { clipPath: "circle(0% at 50% 50%)" }], { duration: 4500, easing: "linear" });
+  far.animate([{ transform: "scale(0.3)" }, { transform: "scale(1.12)", offset: 0.6 }, { transform: "scale(1)" }], { duration: 700, easing: "ease-out" });
+  for (let n = 0; n < 28; n++) {
+    const spark = document.createElement("i");
+    const [turn, far] = [(n / 28) * 2 * Math.PI, 30 + (n % 4) * 9];
+    box.append(spark);
+    const to = `translate(${Math.cos(turn) * far}vmax, ${Math.sin(turn) * far}vmax) scale(0.2)`;
+    spark.animate([{ transform: "translate(0, 0) scale(1)", opacity: 1 }, { transform: to, opacity: 0 }], { duration: 1500, delay: 250, easing: "cubic-bezier(0.1, 0.7, 0.3, 1)", fill: "both" });
+  }
+}
+
 // Interval training
 
 /** The number of the latest signal. `null` right after connecting: what was missed is not played. */
@@ -112,16 +180,17 @@ function setText(id, text) {
 /** On a phone, a tablet or a TV. */
 function inBrowser() {
   let loud = false;
-  const onPhone = (workout) => {
-    loud = Boolean(workout?.sound) && workout.phase !== "done";
+  const onPhone = (workout, run) => {
+    loud = (Boolean(workout?.sound) && workout.phase !== "done") || Boolean(run?.sound);
     if (!workout) heard = 0;
     showWorkout(workout);
   };
   const offline = () => {
     showPeople([]);
+    showRun(null);
     show(null);
     showWorkout(null);
-    heard = null;
+    heard = cheered = null;
   };
   const url = `ws://${location.host}${location.pathname}ws`;
   let socket = null;
@@ -145,8 +214,10 @@ function inBrowser() {
       const state = JSON.parse(data);
       useLanguage(state.language);
       showPeople(state.people);
+      if (!state.run) cheered = 0;
+      showRun(state.run);
       show(state);
-      onPhone(state.workout);
+      onPhone(state.workout, state.run);
     };
     mine.onclose = lost;
   };
@@ -181,9 +252,11 @@ async function inWindow() {
   addEventListener("error", (e) => core.invoke("log_error", { message: `${e.message} ${e.filename}:${e.lineno}` }));
   const listen = (name, action) => event.listen(name, ({ payload }) => action(payload), { target: "big" });
   let heart = null;
+  let run = null;
   await listen("heart", (next) => show((heart = next)));
   const onPeople = (people) => {
     showPeople(people);
+    showRun(run);
     if (heart) show(heart);
   };
   await listen("people", onPeople);
@@ -193,11 +266,20 @@ async function inWindow() {
     showWorkout(workout);
   };
   await listen("workout", onWorkout);
+  const onRun = (next) => {
+    const changed = Boolean(run) !== Boolean(next);
+    run = next;
+    if (!run) cheered = 0;
+    showRun(run);
+    if (changed && heart) show(heart);
+  };
+  await listen("run", onRun);
   await listen("app", (app) => useLanguage(app.language));
   const now = await core.invoke("snapshot");
   useLanguage(now.language);
   heart = now.heart;
   onPeople(now.people);
+  onRun(now.run);
   onWorkout(now.workout);
 
   // On macOS the program does this itself, see big.rs.

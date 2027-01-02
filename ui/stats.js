@@ -72,6 +72,7 @@ function listSessions() {
   const key = JSON.stringify([stats.list, stats.chosen, stats.game, app?.devices]);
   if (key === shownSessions) return;
   shownSessions = key;
+  showRecords(stats.list);
   listGameChips(games);
   // With a game chosen, a session shows only the part spent in it.
   const partOf = (session) => (stats.game ? session.games.find((g) => g.name === stats.game)?.stats : session.stats);
@@ -89,7 +90,7 @@ function listSessions() {
           { className: "label" },
           startTime.format(session.id),
           make("small", {
-            textContent: [duration(stats.game ? measured_ms : duration_ms), names || sensorOf(session)]
+            textContent: [duration(stats.game ? measured_ms : duration_ms), session.run && !stats.game && far(session.run.meters), names || sensorOf(session)]
               .filter(Boolean)
               .join(" · "),
           }),
@@ -157,7 +158,7 @@ function showLegend(box, marks) {
 
 let shown = null;
 function showSession(session) {
-  if (session.id !== shown?.id) $("picture").hidden = $("fit").hidden = true;
+  if (session.id !== shown?.id) $("picture").hidden = $("fit").hidden = $("distance").hidden = true;
   shown = session;
   $("session-games").textContent = session.games.map((g) => `${g.name} · ${duration(g.stats.measured_ms)}`).join(", ");
   showLegend($("legend"), session.marks);
@@ -186,6 +187,7 @@ function showSession(session) {
     }),
   );
   drawChart($("chart"), session);
+  showRunOf(session);
   showLevels(session.levels ?? []);
   showEfforts(session.efforts ?? []);
 }
@@ -384,8 +386,8 @@ function fitSaved(saved) {
 }
 $("fit-open").addEventListener("click", () => {
   $("fit").hidden = !$("fit").hidden;
-  $("picture").hidden = true;
-  $("fit-sport").value = shown.efforts?.length ? "cardio" : shown.games.length ? "game" : "other";
+  $("picture").hidden = $("distance").hidden = true;
+  $("fit-sport").value = shown.run ? "treadmill" : shown.efforts?.length ? "cardio" : shown.games.length ? "game" : "other";
   fitSaved(false);
   if (!$("fit").hidden) $("fit").scrollIntoView({ block: "nearest" });
 });

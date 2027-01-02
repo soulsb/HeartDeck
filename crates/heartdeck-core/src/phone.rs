@@ -32,6 +32,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::{
     people::Person,
+    run,
     settings::Language,
     state::{HrState, Status},
     workout::{self, Board},
@@ -93,6 +94,7 @@ pub struct Outputs {
     pub heart: watch::Receiver<HrState>,
     pub language: watch::Receiver<Language>,
     pub workout: watch::Receiver<Option<workout::State>>,
+    pub run: watch::Receiver<Option<run::Board>>,
     pub people: watch::Receiver<Vec<Person>>,
 }
 
@@ -305,6 +307,10 @@ fn router(feed: Feed) -> Router {
             file(JS, include_bytes!("../../../ui/signal.js")),
         )
         .route(
+            "/{key}/track.js",
+            file(JS, include_bytes!("../../../ui/track.js")),
+        )
+        .route(
             "/{key}/i18n.js",
             file(JS, include_bytes!("../../../ui/i18n.js")),
         )
@@ -374,6 +380,7 @@ struct Update {
     percent: Option<u16>,
     language: Language,
     workout: Option<Board>,
+    run: Option<run::Board>,
     /// Everybody, if there are several. With the names the user gave them.
     people: Vec<Person>,
 }
@@ -411,6 +418,7 @@ async fn push(mut socket: WebSocket, mut outputs: Outputs) {
                     .borrow_and_update()
                     .as_ref()
                     .map(|workout| workout.board.clone()),
+                run: outputs.run.borrow_and_update().clone(),
                 people: outputs.people.borrow_and_update().clone(),
             }
         };
@@ -429,6 +437,7 @@ async fn push(mut socket: WebSocket, mut outputs: Outputs) {
             changed = outputs.heart.changed() => if changed.is_err() { return },
             changed = outputs.language.changed() => if changed.is_err() { return },
             changed = outputs.workout.changed() => if changed.is_err() { return },
+            changed = outputs.run.changed() => if changed.is_err() { return },
             changed = outputs.people.changed() => if changed.is_err() { return },
             _ = repeat.tick() => {}
             incoming = socket.recv() => if !matches!(incoming, Some(Ok(_))) { return },
@@ -458,6 +467,7 @@ mod tests {
         heart: watch::Sender<HrState>,
         language: watch::Sender<Language>,
         workout: Workout,
+        run: watch::Sender<Option<run::Board>>,
         people: watch::Sender<Vec<Person>>,
         port: u16,
     }
@@ -471,6 +481,7 @@ mod tests {
                 heart,
                 language,
                 workout: Workout::default(),
+                run: watch::Sender::default(),
                 people: watch::Sender::default(),
                 port: 0,
             };
@@ -483,6 +494,7 @@ mod tests {
                 heart: self.heart.subscribe(),
                 language: self.language.subscribe(),
                 workout: self.workout.subscribe(),
+                run: self.run.subscribe(),
                 people: self.people.subscribe(),
             };
             // Any free port, so that tests do not get in each other's way.
@@ -617,7 +629,7 @@ mod tests {
         let first = next_json(&mut socket).await;
         let expected = serde_json::json!({
             "status": "connected", "bpm": 72, "zone": 1, "percent": 39, "language": "ru",
-            "workout": null, "people": []
+            "run": null, "workout": null, "people": []
         });
         assert_eq!(first, expected);
         assert_eq!(b.wait(|s| s.clients == 1).await.clients, 1);
@@ -670,6 +682,7 @@ mod tests {
             heart: watch::Sender::new(HrState::default()).subscribe(),
             language: watch::Sender::new(Language::Ru).subscribe(),
             workout: Workout::default().subscribe(),
+            run: watch::Sender::default().subscribe(),
             people: watch::Sender::default().subscribe(),
         };
         let mut phone = Phone::default();

@@ -1,7 +1,7 @@
 //! Runs the heart rate source of the user and publishes its state. Sensors of other people run
 //! next to it, each with a state of its own.
 
-use std::sync::Arc;
+use std::{future::Future, sync::Arc};
 
 use serde::Serialize;
 use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
@@ -12,6 +12,7 @@ use crate::{
     settings::Source,
     sim,
     state::{HrState, Publisher, SourceKind, Status},
+    treadmill::{self, Belt},
 };
 
 /// A sensor of somebody else.
@@ -56,6 +57,8 @@ pub struct Engine {
     running: Option<Job>,
     companions: Vec<Companion>,
     members: watch::Sender<Vec<Member>>,
+    belt: treadmill::Publisher,
+    treadmill: Option<(Source, Job)>,
     /// Sources that were told to stop and may still hold a sensor.
     leaving: Vec<CancellationToken>,
 }
@@ -72,6 +75,8 @@ impl Engine {
             running: None,
             companions: Vec::new(),
             members: watch::Sender::new(Vec::new()),
+            belt: treadmill::Publisher::default(),
+            treadmill: None,
             leaving: Vec::new(),
         }
     }
@@ -210,14 +215,63 @@ impl Engine {
             }));
     }
 
+    pub fn subscribe_belt(&self) -> watch::Receiver<Belt> {
+        self.belt.subscribe()
+    }
+
+    /// Listens to this treadmill. One that is listened to already is not disturbed.
+    pub fn set_treadmill(&mut self, source: Option<Source>) {
+        if self.treadmill.as_ref().map(|(old, _)| old) == source.as_ref() {
+            return;
+        }
+        if let Some((_, job)) = self.treadmill.take() {
+            self.stop(job);
+        }
+        let (belt, radio, wanted) = (self.belt.clone(), self.radio.clone(), source.clone());
+        let job = self.spawn(|cancel| async move {
+            match wanted {
+                None => belt.reset(Status::Idle),
+                Some(Source::Simulator { .. }) => {
+                    belt.reset(Status::Connecting);
+                    treadmill::simulate(belt, cancel).await;
+                }
+                Some(Source::Bluetooth { id, .. }) => {
+                    belt.reset(Status::Searching);
+                    ble::run(&*radio, &id, belt, cancel).await;
+                }
+            }
+        });
+        self.treadmill = source.map(|source| (source, job));
+    }
+
     fn stop(&mut self, job: Job) {
         job.cancel.cancel();
         self.leaving.push(job.ended);
     }
 
+    fn start(&mut self, source: Option<Source>, publisher: Publisher) -> Job {
+        let radio = self.radio.clone();
+        self.spawn(|cancel| async move {
+            match source {
+                None => publisher.reset(None, None, Status::Idle),
+                Some(Source::Simulator { scenario }) => {
+                    publisher.reset(Some(SourceKind::Simulator), None, Status::Connecting);
+                    sim::run(scenario, publisher, cancel).await;
+                }
+                Some(Source::Bluetooth { id, name }) => {
+                    publisher.reset(Some(SourceKind::Bluetooth), Some(name), Status::Searching);
+                    ble::run(&*radio, &id, publisher, cancel).await;
+                }
+            }
+        })
+    }
+
     /// Waits until everything that was stopped before has let go: a sensor that changes its place
     /// between the main one and the others can have only one connection.
-    fn start(&mut self, source: Option<Source>, publisher: Publisher) -> Job {
+    fn spawn<W: Future<Output = ()> + Send + 'static>(
+        &mut self,
+        work: impl FnOnce(CancellationToken) -> W + Send + 'static,
+    ) -> Job {
         self.leaving.retain(|ended| !ended.is_cancelled());
         let leaving = self.leaving.clone();
         let job = Job {
@@ -226,25 +280,13 @@ impl Engine {
         };
         let token = job.cancel.clone();
         let ended = job.ended.clone().drop_guard();
-        let radio = self.radio.clone();
         self.runtime.spawn(async move {
             let _ended = ended;
             for other in leaving {
                 other.cancelled().await;
             }
-            if token.is_cancelled() {
-                return;
-            }
-            match source {
-                None => publisher.reset(None, None, Status::Idle),
-                Some(Source::Simulator { scenario }) => {
-                    publisher.reset(Some(SourceKind::Simulator), None, Status::Connecting);
-                    sim::run(scenario, publisher, token).await;
-                }
-                Some(Source::Bluetooth { id, name }) => {
-                    publisher.reset(Some(SourceKind::Bluetooth), Some(name), Status::Searching);
-                    ble::run(&*radio, &id, publisher, token).await;
-                }
+            if !token.is_cancelled() {
+                work(token).await;
             }
         });
         job
@@ -343,5 +385,22 @@ mod tests {
         rx.wait_for(|s| s.status == Status::Connected)
             .await
             .unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pretend_treadmill_runs_and_stops() {
+        let mut engine = Engine::new(Handle::current(), Arc::new(SystemRadio::default()));
+        let mut belt = engine.subscribe_belt();
+        let source = Some(Source::Simulator {
+            scenario: Scenario::Run,
+        });
+        engine.set_treadmill(source.clone());
+        belt.wait_for(|b| b.speed > Some(9.0)).await.unwrap();
+        let total = belt.borrow().total;
+        // The same one again is not started anew.
+        engine.set_treadmill(source);
+        belt.wait_for(|b| b.total > total).await.unwrap();
+        engine.set_treadmill(None);
+        belt.wait_for(|b| b.status == Status::Idle).await.unwrap();
     }
 }

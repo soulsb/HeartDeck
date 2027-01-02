@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     hrs,
     state::{Publisher, Status},
+    treadmill,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,18 +42,76 @@ impl Availability {
     }
 }
 
+/// What a device measures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Heart,
+    Treadmill,
+}
+
+impl Kind {
+    /// After this long without packets the connection is considered dead even if the system
+    /// has not noticed. A treadmill that stands may have nothing to say.
+    fn silent(self) -> Duration {
+        match self {
+            Self::Heart => Duration::from_secs(20),
+            Self::Treadmill => Duration::from_secs(600),
+        }
+    }
+}
+
+/// Takes what a device says.
+pub(crate) trait Listener: Send + Sync {
+    const KIND: Kind;
+    fn status(&self, status: Status);
+    /// Raw bytes of a measurement. Tells whether they make sense.
+    fn packet(&self, bytes: &[u8]) -> bool;
+    fn battery(&self, percent: u8);
+}
+
+impl Listener for Publisher {
+    const KIND: Kind = Kind::Heart;
+    fn status(&self, status: Status) {
+        Publisher::status(self, status);
+    }
+    fn packet(&self, bytes: &[u8]) -> bool {
+        let parsed = hrs::parse(bytes);
+        let fine = parsed.is_ok();
+        if let Ok(measurement) = parsed {
+            self.measurement(measurement);
+        }
+        fine
+    }
+    fn battery(&self, percent: u8) {
+        Publisher::battery(self, percent);
+    }
+}
+
+impl Listener for treadmill::Publisher {
+    const KIND: Kind = Kind::Treadmill;
+    fn status(&self, status: Status) {
+        treadmill::Publisher::status(self, status);
+    }
+    fn packet(&self, bytes: &[u8]) -> bool {
+        treadmill::Publisher::packet(self, bytes)
+    }
+    fn battery(&self, _: u8) {}
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Device {
     pub id: String,
     pub name: Option<String>,
     /// Signal strength in dBm.
     pub rssi: Option<i16>,
+    pub kind: Kind,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LinkEvent {
-    /// Raw Heart Rate Measurement bytes.
-    Heart(Vec<u8>),
+    /// Raw bytes of a measurement.
+    Data(Vec<u8>),
     Battery(u8),
 }
 
@@ -73,7 +132,7 @@ impl Link {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectError {
     Failed,
-    /// Connected, but there is no heart rate service.
+    /// Connected, but it does not measure what it should.
     Unsupported,
 }
 
@@ -97,11 +156,11 @@ impl Drop for ScanGuard {
 pub trait Radio: Send + Sync + 'static {
     async fn availability(&self) -> Availability;
     fn scan(&self) -> ScanGuard;
-    /// Heart rate sensors that were heard from recently.
+    /// Sensors and treadmills that were heard from recently.
     async fn nearby(&self) -> Vec<Device>;
     /// Whether [`Radio::connect`] can be tried with this id.
     async fn known(&self, id: &str) -> bool;
-    async fn connect(&self, id: &str) -> Result<Link, ConnectError>;
+    async fn connect(&self, id: &str, kind: Kind) -> Result<Link, ConnectError>;
 }
 
 const POLL: Duration = Duration::from_millis(500);
@@ -110,23 +169,20 @@ const PATIENCE: Duration = Duration::from_secs(15);
 const RETRY_PAUSE: Duration = Duration::from_secs(3);
 /// Sensors send a packet every second. After this long the last number is no longer current.
 const STALE: Duration = Duration::from_secs(5);
-/// After this long without packets the connection is considered dead even if the system
-/// has not noticed.
-const SILENT: Duration = Duration::from_secs(20);
 
-/// Keeps one sensor connected until cancelled.
-pub(crate) async fn run(
+/// Keeps one device connected until cancelled.
+pub(crate) async fn run<L: Listener>(
     radio: &dyn Radio,
     id: &str,
-    publisher: Publisher,
+    listener: L,
     cancel: CancellationToken,
 ) {
     // Everything but a live link is dropped on the spot; the link gets a proper goodbye.
     let mut session = Session {
         radio,
         id,
-        publisher,
-        had_pulse: false,
+        listener,
+        had_data: false,
         failures: 0,
     };
     loop {
@@ -143,23 +199,23 @@ pub(crate) async fn run(
         if cancel.is_cancelled() {
             return;
         }
-        session.publisher.status(Status::Reconnecting);
+        session.listener.status(Status::Reconnecting);
     }
 }
 
-struct Session<'a> {
+struct Session<'a, L> {
     radio: &'a dyn Radio,
     id: &'a str,
-    publisher: Publisher,
-    had_pulse: bool,
+    listener: L,
+    had_data: bool,
     failures: u32,
 }
 
-impl Session<'_> {
-    /// The user has seen a heart rate already: whatever goes wrong now is a lost connection,
+impl<L: Listener> Session<'_, L> {
+    /// The user has seen a value already: whatever goes wrong now is a lost connection,
     /// not a failed search.
     fn working_on(&self, status: Status) {
-        self.publisher.status(if self.had_pulse {
+        self.listener.status(if self.had_data {
             Status::Reconnecting
         } else {
             status
@@ -173,12 +229,12 @@ impl Session<'_> {
             if self.failures == 0 {
                 self.working_on(Status::Connecting);
             }
-            match self.radio.connect(self.id).await {
+            match self.radio.connect(self.id, L::KIND).await {
                 Ok(link) => {
                     self.failures = 0;
                     return link;
                 }
-                Err(ConnectError::Unsupported) => self.publisher.status(Status::Unsupported),
+                Err(ConnectError::Unsupported) => self.listener.status(Status::Unsupported),
                 Err(ConnectError::Failed) => {
                     self.failures += 1;
                     if self.failures >= 2 {
@@ -195,7 +251,7 @@ impl Session<'_> {
         let mut since = Instant::now();
         loop {
             if let Some(problem) = self.radio.availability().await.problem() {
-                self.publisher.status(problem);
+                self.listener.status(problem);
                 since = Instant::now();
             } else if self.radio.known(self.id).await {
                 return;
@@ -213,23 +269,24 @@ impl Session<'_> {
         let mut last_packet = Instant::now();
         let mut stale = false;
         loop {
-            let wait = if stale { SILENT } else { STALE };
+            let wait = if stale { L::KIND.silent() } else { STALE };
             let deadline = last_packet + wait;
             match tokio::time::timeout_at(deadline, link.events.recv()).await {
-                Ok(Some(LinkEvent::Heart(bytes))) => {
-                    if let Ok(m) = hrs::parse(&bytes) {
+                Ok(Some(LinkEvent::Data(bytes))) => {
+                    if self.listener.packet(&bytes) {
                         last_packet = Instant::now();
                         stale = false;
-                        self.had_pulse = true;
-                        self.publisher.measurement(m);
+                        self.had_data = true;
                     }
                 }
-                Ok(Some(LinkEvent::Battery(percent))) => self.publisher.battery(percent),
+                Ok(Some(LinkEvent::Battery(percent))) => self.listener.battery(percent),
                 Ok(None) => return,
                 Err(_) if stale => return,
                 Err(_) => {
                     stale = true;
-                    self.working_on(Status::Connecting);
+                    if L::KIND == Kind::Heart {
+                        self.working_on(Status::Connecting);
+                    }
                 }
             }
         }

@@ -9,8 +9,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    effects::Effects, games::Game, gsi::ValveGame, sim::Scenario, themes::Looks, workout::Plan,
-    zones::MaxHr,
+    effects::Effects, games::Game, gsi::ValveGame, sim::Scenario, themes::Looks,
+    treadmill::Treadmill, workout::Plan, zones::MaxHr,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,6 +68,7 @@ pub struct Settings {
     pub source: Option<Source>,
     /// Sensors that were used at least once, in the order they were added.
     pub devices: Vec<Device>,
+    pub treadmill: Option<Treadmill>,
     pub overlay: Overlay,
     /// Port of the OBS page. Chosen once and then kept, because the link is saved in OBS.
     pub port: Option<u16>,
@@ -295,6 +296,7 @@ impl Default for Settings {
         Self {
             source: None,
             devices: Vec::new(),
+            treadmill: None,
             overlay: Overlay::default(),
             port: None,
             phone: Phone::default(),

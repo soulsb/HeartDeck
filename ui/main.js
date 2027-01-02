@@ -108,12 +108,13 @@ const listKnown = onceFor((devices, used) => {
 // Rebuilt only when the content changes, so a click never lands on a button that is being replaced.
 const listFound = onceFor((found, used) => {
   $("sensors").replaceChildren(
-    ...found.map(({ id, name }) => {
-      const title = name ?? `${t("sensor_unnamed")} ${id.slice(-5)}`;
+    ...found.map(({ id, name, kind }) => {
+      const title = name ?? `${t(kind === "treadmill" ? "run.treadmill" : "sensor_unnamed")} ${id.slice(-5)}`;
       const button = make("button", { textContent: t("sensor_connect") });
-      button.addEventListener("click", () => connect({ id, name: title }));
-      const row = make("li", {}, icon(guessKind(title)), make("span", { className: "label", textContent: title }), button);
-      if (used) {
+      const treadmill = kind === "treadmill";
+      button.addEventListener("click", () => (treadmill ? connectTreadmill : connect)({ id, name: title }));
+      const row = make("li", {}, icon(treadmill ? "treadmill" : guessKind(title)), make("span", { className: "label", textContent: title }), button);
+      if (used && !treadmill) {
         // The first choice stays with the user, the next sensors are often of somebody else.
         const add = make("button", { textContent: t("people.add") });
         add.addEventListener("click", () => {
@@ -166,7 +167,7 @@ function showPulse() {
   listKnown(devices, usedId());
   for (const note of $("known").querySelectorAll("small")) note.textContent = stateOf({ id: note.dataset.device });
 
-  const found = search.devices.filter(({ id }) => !devices.some((d) => d.id === id));
+  const found = search.devices.filter(({ id }) => !devices.some((d) => d.id === id) && id !== app.treadmill?.id);
   listFound(found, usedId());
   const note = search.problem
     ? `${t(`status.${search.problem}`)}. ${t(`hint.${search.problem}`)}`
@@ -177,6 +178,7 @@ function showPulse() {
   $("search-stop").hidden = !search.active;
   layoutNow();
   showPeople();
+  showTreadmill();
   updateDevice();
 }
 function showRate() {
@@ -201,6 +203,7 @@ function showDevice(id) {
   if (id === null) return showPulse();
   layoutNow();
   showPeople();
+  showTreadmill();
   $("device-alias").value = device().alias;
   $("device-alias").placeholder = device().name;
   $("content").scrollTop = 0;
@@ -275,7 +278,7 @@ $("system-settings").addEventListener("click", (e) =>
   invoke("open_bluetooth_settings", { permission: e.target.dataset.permission === "true" }),
 );
 const simulate = (scenario) => invoke("set_source", { source: { kind: "simulator", scenario } });
-$("scenario").append(...["tour", "rest", "load", "spike", "dropout", "friends"].map((s) => new Option(t(`scenario.${s}`), s)));
+$("scenario").append(...["tour", "rest", "load", "spike", "dropout", "friends", "run"].map((s) => new Option(t(`scenario.${s}`), s)));
 $("scenario").ariaLabel = t("demo_scenario");
 $("scenario").addEventListener("change", (e) => simulate(e.target.value));
 $("demo-on").addEventListener("click", () => simulate("tour"));
@@ -394,6 +397,8 @@ addEventListener("DOMContentLoaded", async () => {
   await listen("show", (show) => onChallenge(show.challenge));
   await listen("workout", onWorkout);
   await listen("people", onPeople);
+  await listen("belt", onBelt);
+  await listen("run", onRun);
   await listen("members", onFriends);
   await listen("server", onServer);
   await listen("phone", onPhone);
@@ -408,6 +413,8 @@ addEventListener("DOMContentLoaded", async () => {
     onWorkout(now.workout);
     onFriends(now.members);
     onPeople(now.people);
+    onBelt(now.belt);
+    onRun(now.run);
     onPhone(now.phone);
   };
   // The program sends nothing while the window is closed.

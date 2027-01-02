@@ -142,6 +142,7 @@ fn follow_games(handle: &AppHandle, mut messages: mpsc::Receiver<Value>) {
         loop {
             second.tick().await;
             clock.state::<App>().step();
+            clock.state::<App>().step_run(None);
         }
     });
 
@@ -221,6 +222,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app::snapshot,
             app::set_source,
+            app::set_treadmill,
             app::search_sensors,
             app::describe_device,
             app::share_device,
@@ -273,6 +275,7 @@ fn main() {
             app::get_session,
             app::live_session,
             app::finish_session,
+            app::add_distance,
             app::delete_session,
             app::delete_sessions,
             app::export_session,
@@ -317,6 +320,8 @@ fn main() {
             let workout = state.workout().subscribe();
             let members = state.engine().subscribe_members();
             let people = state.subscribe_people();
+            let belt = state.engine().subscribe_belt();
+            let run = state.runner().subscribe();
             let twitch = state.subscribe_twitch();
             tauri_app.manage(state);
 
@@ -355,6 +360,18 @@ fn main() {
             forward(handle, "show", show, |_, _| {});
             forward(handle, "workout", workout, |_, _| {});
             follow_workout(handle);
+            forward(handle, "run", run, |_, _| {});
+            forward(handle, "belt", belt, {
+                let last = Mutex::new(Status::Idle);
+                move |handle, belt| {
+                    handle.state::<App>().step_run(Some(belt));
+                    let mut last = last.lock().unwrap();
+                    if *last != belt.status {
+                        log::info!("treadmill: {:?}, was {last:?}", belt.status);
+                        *last = belt.status;
+                    }
+                }
+            });
             forward(handle, "people", people, |_, _| {});
             follow_members(handle, members);
             forward(handle, "twitch", twitch, |handle, status| {

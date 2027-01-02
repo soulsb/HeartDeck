@@ -38,7 +38,7 @@ impl FakeRadio {
     }
 
     async fn beat(&self, bpm: u8) {
-        self.send(LinkEvent::Heart(vec![0, bpm])).await;
+        self.send(LinkEvent::Data(vec![0, bpm])).await;
     }
 
     fn drop_link(&self) {
@@ -66,12 +66,13 @@ impl Radio for FakeRadio {
             id: "strap".into(),
             name: Some("HRM 1".into()),
             rssi: Some(-50),
+            kind: Kind::Heart,
         }]
     }
     async fn known(&self, id: &str) -> bool {
         id == "strap" && *self.present.lock().unwrap()
     }
-    async fn connect(&self, _: &str) -> Result<Link, ConnectError> {
+    async fn connect(&self, _: &str, _: Kind) -> Result<Link, ConnectError> {
         *self.connects.lock().unwrap() += 1;
         (*self.result.lock().unwrap())?;
         let old = self.link.lock().unwrap().clone();
@@ -299,4 +300,28 @@ async fn a_sensor_changes_its_place_without_a_second_connection() {
         b.engine.switch(None, vec![extra()]);
     }
     assert_eq!(*b.radio.doubles.lock().unwrap(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_treadmill_that_stands_still_stays_connected() {
+    use crate::treadmill::{encode, Packet};
+    let mut b = Bench::new();
+    let mut belt = b.engine.subscribe_belt();
+    b.engine.set_treadmill(Some(Source::Bluetooth {
+        id: "strap".into(),
+        name: "N5".into(),
+    }));
+    b.linked().await;
+    let packet = Packet {
+        speed: Some(8.5),
+        ..Packet::default()
+    };
+    b.radio.send(LinkEvent::Data(encode(&packet))).await;
+    belt.wait_for(|b| b.speed == Some(8.5)).await.unwrap();
+    sleep(Duration::from_secs(300)).await;
+    assert_eq!(b.radio.connects(), 1);
+    assert_eq!(belt.borrow().status, Status::Connected);
+    b.radio.drop_link();
+    let lost = belt.wait_for(|b| b.status != Status::Connected).await;
+    assert_eq!(lost.unwrap().speed, None);
 }

@@ -24,6 +24,7 @@ use heartdeck_core::{
     people::{self, Person},
     phone::{self, Phone, PhoneStatus},
     roblox,
+    run::{self, Runner},
     server::{Outputs, Server, ServerStatus},
     session::{self, History, Mark, Owner, Recorder, SessionDetails, SessionInfo, Step},
     settings::{
@@ -32,6 +33,7 @@ use heartdeck_core::{
     },
     state::HrState,
     themes::{Look, ThemeInfo, Themes, View, Views},
+    treadmill::{self, Belt, Treadmill},
     twitch::{self, Twitch, TwitchStatus},
     vrchat,
     workout::{self, Event, Plan, Workout},
@@ -79,6 +81,7 @@ pub struct App {
     exclusive_game: AtomicBool,
     director: Mutex<Director>,
     workout: Mutex<Workout>,
+    runner: Mutex<Runner>,
     /// The game that is running now.
     game: Mutex<Option<String>>,
     game_messages: mpsc::Sender<serde_json::Value>,
@@ -157,6 +160,9 @@ pub struct Snapshot {
     show: Show,
     plan: Plan,
     workout: Option<workout::State>,
+    treadmill: Option<Treadmill>,
+    belt: Belt,
+    run: Option<run::Board>,
     /// Everybody, the user first. Empty if there is nobody else.
     people: Vec<Person>,
     /// The sensors of other people.
@@ -219,6 +225,7 @@ impl App {
             exclusive_game: AtomicBool::new(false),
             director: Mutex::new(Director::default()),
             workout: Mutex::new(Workout::default()),
+            runner: Mutex::new(Runner::default()),
             game: Mutex::new(None),
             game_messages,
             geometry_dash_seen: AtomicBool::new(false),
@@ -278,6 +285,8 @@ impl App {
             });
         }
         drop(others);
+        let belt = treadmill::source(&settings);
+        self.engine().set_treadmill(belt);
         if main {
             self.engine().switch(settings.source, extras);
         } else {
@@ -374,6 +383,28 @@ impl App {
         for event in events {
             if let Err(error) = self.recorder().workout(event, now_ms()) {
                 log::warn!("a part of the workout is not saved: {error}");
+            }
+        }
+    }
+
+    pub fn runner(&self) -> MutexGuard<'_, Runner> {
+        self.runner.lock().unwrap()
+    }
+
+    /// Takes every state of the treadmill. Without one it only notices that nothing comes.
+    pub fn step_run(&self, belt: Option<&Belt>) {
+        let sound = self.settings().workout.sound;
+        let mut runner = self.runner();
+        runner.set_sound(sound);
+        match belt {
+            Some(belt) => runner.feed(belt, now_ms()),
+            None => runner.tick(now_ms()),
+        }
+        let board = runner.subscribe().borrow().clone();
+        drop(runner);
+        if let Some(board) = board {
+            if let Err(error) = self.recorder().run(&board, now_ms()) {
+                log::warn!("a part of the run is not saved: {error}");
             }
         }
     }
@@ -573,6 +604,7 @@ impl App {
             heart: self.engine().subscribe(),
             language: self.language.subscribe(),
             workout: self.workout().subscribe(),
+            run: self.runner().subscribe(),
             people: self.people.subscribe(),
         };
         let mut phone = self.phone.lock().unwrap();
@@ -632,11 +664,13 @@ impl App {
         if self.main_open.load(Ordering::Relaxed) {
             let _ = handle.emit_to("main", event, value.clone());
         }
-        if !matches!(event, "workout" | "people" | "members") && self.settings().overlay.visible {
+        if !matches!(event, "workout" | "people" | "members" | "belt" | "run")
+            && self.settings().overlay.visible
+        {
             let _ = handle.emit_to("overlay", event, value.clone());
         }
         if self.big_open.load(Ordering::Relaxed)
-            && matches!(event, "heart" | "app" | "workout" | "people")
+            && matches!(event, "heart" | "app" | "workout" | "people" | "run")
         {
             let _ = handle.emit_to(big::LABEL, event, value);
         }
@@ -696,6 +730,9 @@ impl App {
             show: self.director().subscribe().borrow().clone(),
             plan: settings.workout,
             workout: self.workout().subscribe().borrow().clone(),
+            treadmill: settings.treadmill,
+            belt: engine.subscribe_belt().borrow().clone(),
+            run: self.runner().subscribe().borrow().clone(),
             people: self.people.borrow().clone(),
             members: engine.subscribe_members().borrow().clone(),
             game: self.game(),
@@ -856,6 +893,13 @@ pub fn forget_device(handle: AppHandle, app: State<'_, App>, id: String) {
     let before = app.settings().source;
     app.update(&handle, |s| s.forget_device(&id));
     app.apply_sources(app.settings().source != before);
+}
+
+/// Listens to a treadmill, or forgets it.
+#[tauri::command]
+pub fn set_treadmill(handle: AppHandle, app: State<'_, App>, treadmill: Option<Treadmill>) {
+    app.update(&handle, |s| s.treadmill = treadmill);
+    app.apply_sources(false);
 }
 
 #[tauri::command]
@@ -1172,6 +1216,14 @@ pub fn live_session(app: State<'_, App>) -> Option<SessionDetails> {
 #[tauri::command(async)]
 pub fn finish_session(app: State<'_, App>) {
     app.finish_sessions();
+    app.runner().finish();
+}
+
+/// Keeps how far the user ran on a treadmill that does not tell it.
+#[tauri::command(async)]
+pub fn add_distance(app: State<'_, App>, id: u64, meters: f64) -> Result<(), String> {
+    let added = app.recorder().add_distance(id, meters);
+    added.map_err(|e| e.to_string())
 }
 
 /// Running programs the user can add as games.

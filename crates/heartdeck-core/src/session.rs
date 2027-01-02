@@ -24,6 +24,8 @@
 //! 9000 @work 4 120 95 168          a finished effort of a workout: zone, its seconds, those in the
 //!                                  zone, average heart rate or `-`
 //! 69000 @fall 171 143              heart rate at the end of that effort and a minute later
+//! 70000 @belt 1234.5 10.5 2       meters run, speed in km/h and incline in percent
+//! 90000 @distance 5200            meters that the user has added by hand, the last one counts
 //! ```
 
 use std::{
@@ -36,7 +38,8 @@ use chrono::{DateTime, Local, TimeZone};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    fit::{self, Activity, Lap, LapKind, Sport, Summary},
+    fit::{self, Activity, Lap, LapKind, Sport, Spot, Summary},
+    run::{self, Board},
     state::{HrState, SourceKind},
     workout::{Effort, Event, Fall},
     zones,
@@ -48,6 +51,8 @@ const END_AFTER_MS: u64 = 10 * 60 * 1000;
 const HOLD_MS: u64 = 5000;
 /// How long the last value before a break counts.
 const LAST_MS: u64 = 1000;
+/// Treadmills send a message about every second.
+const BELT_EVERY_MS: u64 = 900;
 /// Anything shorter is a test of the sensor, not a session.
 const SHORTEST_MS: u64 = 30_000;
 /// How often the system is asked to really put the file on the disk, in case the power goes out.
@@ -121,6 +126,8 @@ struct Running {
     last: Sample,
     /// The attempt that was written last.
     attempt: String,
+    /// When the treadmill was written last, and whether it was moving.
+    belt: (u64, bool),
     /// Time of the last real heart rate.
     pulse: u64,
     synced: u64,
@@ -259,6 +266,27 @@ impl Recorder {
         self.note(now, &line)
     }
 
+    /// Writes down where the run is. Called more often than is needed.
+    pub fn run(&mut self, board: &Board, now: u64) -> io::Result<()> {
+        let Some(running) = &mut self.running else {
+            return Ok(());
+        };
+        let (at, moved) = running.belt;
+        // Standing is written once.
+        let due = if moved {
+            !board.moving || now.saturating_sub(at) >= BELT_EVERY_MS
+        } else {
+            board.moving
+        };
+        if !due {
+            return Ok(());
+        }
+        running.belt = (now, board.moving);
+        let speed = board.speed.filter(|_| board.moving).unwrap_or_default();
+        let incline = board.incline.unwrap_or_default();
+        self.note(now, &format!("@belt {} {speed} {incline}", board.meters))
+    }
+
     fn note(&mut self, now: u64, text: &str) -> io::Result<()> {
         match &mut self.running {
             Some(running) => {
@@ -346,6 +374,16 @@ impl Recorder {
         self.running = None;
     }
 
+    /// Keeps how far the user ran, for a treadmill that does not tell it. Zero takes it away.
+    pub fn add_distance(&mut self, id: u64, meters: f64) -> io::Result<()> {
+        // Without `create`: a session that was deleted meanwhile must not come back.
+        let mut file = OpenOptions::new().append(true).open(path(&self.dir, id))?;
+        let meters = meters.clamp(0.0, 500_000.0).round();
+        let at = self.running.as_ref().filter(|r| r.start == id);
+        let at = at.map_or(0, |r| r.last.at);
+        file.write_all(format!("{at} @distance {meters}\n").as_bytes())
+    }
+
     pub fn delete(&mut self, id: u64) -> io::Result<()> {
         self.forget(id);
         fs::remove_file(path(&self.dir, id))
@@ -414,6 +452,7 @@ fn create(dir: &Path, state: &HrState, owner: &Owner, game: Option<&str>) -> io:
         owner: owner.clone(),
         last: Sample { at: 0, bpm: None },
         attempt: String::new(),
+        belt: (0, false),
         pulse: 0,
         synced: 0,
     })
@@ -442,6 +481,35 @@ pub struct SessionInfo {
     pub stats: Stats,
     /// Games in the order they were first played.
     pub games: Vec<GameStats>,
+    pub run: Option<RunStats>,
+}
+
+/// The run of a session.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RunStats {
+    pub meters: f64,
+    /// Time with a moving belt.
+    pub moving_ms: u64,
+    /// Meters up.
+    pub climb: f64,
+    /// Seconds for a kilometer.
+    pub pace: Option<u32>,
+    /// The fastest full kilometer, in seconds.
+    pub best: Option<u32>,
+    /// The user has added the distance, so nothing is known about the speed on the way.
+    pub by_hand: bool,
+}
+
+/// A kilometer of a run. The last one may be shorter.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Split {
+    pub meters: f64,
+    pub seconds: f64,
+    pub pace: Option<u32>,
+    /// Average heart rate.
+    pub bpm: Option<u16>,
+    #[serde(skip)]
+    to: u64,
 }
 
 /// The part of a session spent in one game.
@@ -468,6 +536,7 @@ pub struct SessionDetails {
     pub playing: Option<Playing>,
     /// Finished efforts of workouts.
     pub efforts: Vec<Effort>,
+    pub splits: Vec<Split>,
 }
 
 /// The level that is played now.
@@ -540,6 +609,8 @@ struct Record {
     efforts: Vec<Effort>,
     /// From when to when each of them went on.
     spans: Vec<(u64, u64)>,
+    course: Vec<Spot>,
+    splits: Vec<Split>,
 }
 
 /// Reads saved sessions. Does not hold the recorder, so slow disks do not delay the recording.
@@ -577,6 +648,7 @@ impl History {
             levels,
             playing,
             efforts,
+            splits,
             ..
         } = self.read(id, max_hr)?;
         let lowest = |zone| (0..=max_hr).find(|&bpm| zones::zone(bpm, max_hr) == zone);
@@ -589,6 +661,7 @@ impl History {
             levels,
             playing,
             efforts,
+            splits,
         })
     }
 
@@ -613,22 +686,57 @@ impl History {
         Z::Offset: std::fmt::Display,
     {
         let Record {
-            samples, max_hr, ..
+            samples,
+            max_hr,
+            course,
+            info,
+            ..
         } = self.read(id, max_hr)?;
+        // Without a treadmill the last two columns are left out.
+        let belt = info.run.is_some_and(|run| !run.by_hand);
         // Excel splits columns by the separator of the system language and needs the byte
         // order mark to read anything but Latin letters.
         let (separator, titles) = if russian {
-            (';', ["Время", "Секунды от начала", "Пульс, уд/мин", "Зона"])
+            (
+                ';',
+                [
+                    "Время",
+                    "Секунды от начала",
+                    "Пульс, уд/мин",
+                    "Зона",
+                    "Дистанция, м",
+                    "Скорость, км/ч",
+                ],
+            )
         } else {
             (
                 ',',
-                ["Time", "Seconds from start", "\"Heart rate, bpm\"", "Zone"],
+                [
+                    "Time",
+                    "Seconds from start",
+                    "\"Heart rate, bpm\"",
+                    "Zone",
+                    "\"Distance, m\"",
+                    "\"Speed, km/h\"",
+                ],
             )
         };
-        let row = |cells: [String; 4]| cells.join(&separator.to_string()) + "\r\n";
+        let row = |cells: [String; 6]| {
+            let cells = &cells[..if belt { 6 } else { 4 }];
+            cells.join(&separator.to_string()) + "\r\n"
+        };
+        let decimal = |number: f64| {
+            let text = format!("{number:.1}");
+            if russian {
+                text.replace('.', ",")
+            } else {
+                text
+            }
+        };
         let mut csv = String::from('\u{feff}') + &row(titles.map(String::from));
         for Sample { at, bpm } in samples {
             let time = DateTime::from_timestamp_millis((id + at) as i64).unwrap_or_default();
+            let spot = fit::place(&course, at);
             csv += &row([
                 time.with_timezone(zone)
                     .format("%Y-%m-%d %H:%M:%S")
@@ -636,6 +744,9 @@ impl History {
                 (at / 1000).to_string(),
                 bpm.map_or(String::new(), |b| b.to_string()),
                 bpm.map_or(String::new(), |b| zones::zone(b, max_hr).to_string()),
+                spot.map_or(String::new(), |s| format!("{:.0}", s.meters)),
+                spot.and_then(|s| s.speed)
+                    .map_or(String::new(), |speed| decimal(speed * 3.6)),
             ]);
         }
         Ok(csv)
@@ -678,6 +789,13 @@ impl History {
             0 => LapKind::Active,
             _ => LapKind::CoolDown,
         };
+        // A run without intervals gets a lap for every kilometer.
+        if record.spans.is_empty() {
+            for split in record.splits.iter().filter(|s| s.to > first && s.to < last) {
+                parts.push((from, split.to, LapKind::Active));
+                from = split.to;
+            }
+        }
         parts.push((from, last, kind));
         let laps = parts.into_iter().map(|(from, to, kind)| Lap {
             from,
@@ -693,6 +811,9 @@ impl History {
             summary: summary(first, last + 1),
             laps: laps.collect(),
             beats,
+            course: record.course,
+            climb: record.info.run.map_or(0.0, |run| run.climb),
+            by_distance: record.spans.is_empty() && !record.splits.is_empty(),
         }))
     }
 
@@ -707,6 +828,7 @@ impl History {
         let mut levels = Levels::default();
         let mut efforts: Vec<Effort> = Vec::new();
         let (mut began, mut spans) = (None, Vec::new());
+        let (mut belt, mut added) = (Vec::new(), None);
         for (at, text) in lines.filter_map(|line| line.split_once(' ')) {
             let Ok(at) = at.parse() else { continue };
             let fresh = |s: &&Sample| s.at <= at && at - s.at <= HOLD_MS;
@@ -726,6 +848,10 @@ impl History {
                     efforts.push(effort);
                     spans.push((from, at));
                 }
+            } else if let Some(text) = text.strip_prefix("@belt ") {
+                belt.extend(parse_belt(at, text));
+            } else if let Some(text) = text.strip_prefix("@distance ") {
+                added = text.parse().ok().filter(|m: &f64| *m > 0.0);
             } else if text == "@start" {
                 began = Some(at);
             } else if let Some(fall) = text.strip_prefix("@fall ") {
@@ -751,6 +877,44 @@ impl History {
             })
             .filter(|(_, _, name)| !name.is_empty())
             .collect();
+        let way = way(&belt);
+        let (run, course, splits) = match (added, way.last()) {
+            (_, Some(end)) if end.meters >= SHORTEST_RUN_M => {
+                let splits = splits(&way, &samples);
+                let whole = splits.iter().filter(|s| s.meters >= 1000.0);
+                let run = RunStats {
+                    meters: end.meters.round(),
+                    moving_ms: end.moving_ms,
+                    climb: end.climb.round(),
+                    pace: run::pace(end.meters, end.moving_ms as f64 / 1000.0),
+                    best: whole.map(|s| s.seconds.round() as u32).min(),
+                    by_hand: false,
+                };
+                (Some(run), way.iter().map(|w| w.spot).collect(), splits)
+            }
+            (Some(meters), _) => {
+                let first = samples.iter().find(|s| s.bpm.is_some());
+                let seconds = stats.duration_ms as f64 / 1000.0;
+                let spot = |at, far| Spot {
+                    at,
+                    meters: far,
+                    speed: Some(meters / seconds.max(1.0)),
+                    incline: None,
+                };
+                let from = first.map_or(0, |s| s.at);
+                let course = vec![spot(from, 0.0), spot(from + stats.duration_ms, meters)];
+                let run = RunStats {
+                    meters,
+                    moving_ms: stats.duration_ms,
+                    climb: 0.0,
+                    pace: run::pace(meters, seconds),
+                    best: None,
+                    by_hand: true,
+                };
+                (Some(run), course, Vec::new())
+            }
+            _ => (None, Vec::new(), Vec::new()),
+        };
         let info = SessionInfo {
             id,
             device: header.device,
@@ -758,6 +922,7 @@ impl History {
             live: self.live == Some(id) || self.others.contains(&id),
             stats,
             games: games(&samples, &plays, max_hr),
+            run,
         };
         let (levels, playing) = levels.done();
         Ok(Record {
@@ -770,8 +935,113 @@ impl History {
             playing,
             efforts,
             spans,
+            course,
+            splits,
         })
     }
+}
+
+/// A run shorter than this is somebody trying the treadmill.
+const SHORTEST_RUN_M: f64 = 50.0;
+
+/// What was known about the treadmill at a moment.
+#[derive(Debug, Clone, Copy)]
+struct Belt {
+    at: u64,
+    meters: f64,
+    /// Kilometers per hour.
+    speed: f64,
+    incline: f64,
+}
+
+fn parse_belt(at: u64, text: &str) -> Option<Belt> {
+    let mut numbers = text
+        .split(' ')
+        .map(|n| n.parse().ok().filter(|n: &f64| n.is_finite()));
+    Some(Belt {
+        at,
+        meters: numbers.next()??,
+        speed: numbers.next()??,
+        incline: numbers.next()??,
+    })
+}
+
+/// How far the run was at a moment, counted from the start of the session.
+struct Way {
+    spot: Spot,
+    meters: f64,
+    moving_ms: u64,
+    climb: f64,
+}
+
+fn way(belt: &[Belt]) -> Vec<Way> {
+    let (mut meters, mut moving_ms, mut climb) = (0.0, 0, 0.0);
+    let mut before: Option<&Belt> = None;
+    belt.iter()
+        .map(|now| {
+            if let Some(before) = before {
+                // A new run in the same session begins at zero.
+                let gained = (now.meters - before.meters).max(0.0);
+                meters += gained;
+                climb += gained * now.incline.max(0.0) / 100.0;
+                if before.speed > 0.0 {
+                    moving_ms += now.at.saturating_sub(before.at);
+                }
+            }
+            before = Some(now);
+            Way {
+                spot: Spot {
+                    at: now.at,
+                    meters,
+                    speed: Some(now.speed / 3.6),
+                    incline: Some(now.incline),
+                },
+                meters,
+                moving_ms,
+                climb,
+            }
+        })
+        .collect()
+}
+
+/// Cuts a run into kilometers.
+fn splits(way: &[Way], samples: &[Sample]) -> Vec<Split> {
+    let mut splits = Vec::new();
+    // Time in the session, time of the run and meters at the start of the kilometer.
+    let mut from = way.first().map_or((0, 0.0, 0.0), |w| (w.spot.at, 0.0, 0.0));
+    let mut add = |to: (u64, f64, f64)| {
+        let inside = |s: &&Sample| (from.0..to.0).contains(&s.at);
+        let beats: Vec<_> = samples.iter().filter(inside).copied().collect();
+        let (seconds, meters) = ((to.1 - from.1) / 1000.0, to.2 - from.2);
+        splits.push(Split {
+            meters,
+            seconds,
+            pace: run::pace(meters, seconds),
+            bpm: stats(&beats, 200).map(|s| s.average),
+            to: to.0,
+        });
+        from = to;
+    };
+    let mut next = 1000.0;
+    for pair in way.windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        while b.meters >= next {
+            let part = (next - a.meters) / (b.meters - a.meters);
+            let between = |a: u64, b: u64| a as f64 + part * b.saturating_sub(a) as f64;
+            add((
+                between(a.spot.at, b.spot.at) as u64,
+                between(a.moving_ms, b.moving_ms),
+                next,
+            ));
+            next += 1000.0;
+        }
+    }
+    if let Some(end) = way.last() {
+        if end.meters - (next - 1000.0) >= SHORTEST_RUN_M {
+            add((end.spot.at, end.moving_ms as f64, end.meters));
+        }
+    }
+    splits
 }
 
 /// `Some(None)` is a known absence of a heart rate, `None` is not a value at all.
@@ -1151,6 +1421,94 @@ mod tests {
             .fit(session.info.id, 200, Sport::Game)
             .unwrap();
         assert!(fitparser::from_bytes(&file).is_ok());
+    }
+
+    /// Runs at 12 km/h with one message a second.
+    fn run(recorder: &mut Recorder, seconds: std::ops::Range<u64>, bpm: u16) {
+        for second in seconds {
+            recorder.feed(&state(second * 1000, bpm)).unwrap();
+            let board = Board {
+                moving: true,
+                meters: second as f64 / 0.3,
+                seconds: 0,
+                speed: Some(12.0),
+                incline: Some(1.0),
+                climb: 0.0,
+                pace: None,
+                average: None,
+                kilometer: run::Kilometer {
+                    number: 0,
+                    seconds: 0,
+                    change: None,
+                },
+                sound: false,
+            };
+            for late in [0, 300] {
+                recorder.run(&board, START + second * 1000 + late).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_run_is_cut_into_kilometers() {
+        let (dir, mut recorder) = recorder();
+        // Already running when the sensor was put on.
+        run(&mut recorder, 10..310, 150);
+        run(&mut recorder, 310..761, 170);
+        let session = only(&recorder);
+        let stats = session.info.run.unwrap();
+        assert_eq!((stats.meters, stats.moving_ms), (2500.0, 750_000));
+        assert_eq!((stats.pace, stats.best), (Some(300), Some(300)));
+        assert_eq!((stats.climb, stats.by_hand), (25.0, false));
+        let splits: Vec<_> = session
+            .splits
+            .iter()
+            .map(|s| (s.meters.round(), s.bpm))
+            .collect();
+        assert_eq!(
+            splits,
+            [(1000.0, Some(150)), (1000.0, Some(170)), (500.0, Some(170))]
+        );
+        let file = dir.path().join(format!("sessions/{}.txt", session.info.id));
+        let text = fs::read_to_string(file).unwrap();
+        assert_eq!(text.matches("@belt").count(), 751);
+        let csv = recorder
+            .history()
+            .csv_in(&chrono::Utc, session.info.id, 200, true);
+        let csv = csv.unwrap();
+        let last = csv.lines().last().unwrap();
+        assert!(last.ends_with(";750;170;4;2500;12,0"), "{last}");
+
+        let fit = recorder
+            .history()
+            .fit(session.info.id, 200, Sport::Treadmill);
+        let messages = fitparser::from_bytes(&fit.unwrap()).unwrap();
+        let laps = messages
+            .iter()
+            .filter(|m| m.kind() == fitparser::profile::MesgNum::Lap);
+        assert_eq!(laps.count(), 3);
+    }
+
+    #[test]
+    fn a_distance_can_be_added_later() {
+        let (_dir, mut recorder) = recorder();
+        play(&mut recorder, 0, 601, 150);
+        assert_eq!(only(&recorder).info.run, None);
+        let id = only(&recorder).info.id;
+        recorder.add_distance(id, 1000.0).unwrap();
+        play(&mut recorder, 601, 602, 150);
+        recorder.finish();
+        recorder.add_distance(id, 2000.0).unwrap();
+        let session = only(&recorder);
+        let run = session.info.run.unwrap();
+        assert_eq!(
+            (run.meters, run.pace, run.by_hand),
+            (2000.0, Some(301), true)
+        );
+        assert_eq!(session.info.stats.duration_ms, 601_000);
+        recorder.add_distance(id, 0.0).unwrap();
+        assert_eq!(only(&recorder).info.run, None);
+        assert!(recorder.add_distance(1, 5.0).is_err());
     }
 
     #[test]
