@@ -4,7 +4,7 @@
     <string name="no_bpm" translatable="false">––</string>
     <string name="hint">The watch becomes a heart rate sensor</string>
     <string name="starting">Starting…</string>
-    <string name="waiting">On the computer press “Find my sensor”</string>
+    <string name="waiting">On the computer press “Find a sensor”</string>
     <string name="connected">Connected</string>
     <string name="sending">Sending your heart rate</string>
     <string name="denied">Allow access to the heart rate and nearby devices</string>

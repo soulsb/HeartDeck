@@ -168,7 +168,7 @@ struct MainView: View {
 
     @ViewBuilder private var computer: some View {
         if model.link == nil {
-            Text("In HeartDeck on the computer press “Find my sensor” → “Through a phone or a watch”. A code appears.")
+            Text("In HeartDeck on the computer press “Find a sensor” → “Through a phone or a watch”. A code appears.")
                 .font(.deck(14, .regular))
                 .foregroundStyle(.secondary)
             Button("Connect a computer") { scanning = true }.buttonStyle(MainButton())

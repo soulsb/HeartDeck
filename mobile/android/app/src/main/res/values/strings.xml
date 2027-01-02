@@ -27,9 +27,9 @@
 
     <string name="computer">Computer</string>
     <string name="pair">Connect a computer</string>
-    <string name="pair_note">In HeartDeck on the computer press “Find my sensor” → “Through a phone or a watch”. A code appears.</string>
+    <string name="pair_note">In HeartDeck on the computer press “Find a sensor” → “Through a phone or a watch”. A code appears.</string>
     <string name="scan">Point the camera at the code in HeartDeck on the computer</string>
-    <string name="wrong_code">This is not a code of HeartDeck. On the computer open “Now”, press “Find my sensor” and then “Through a phone or a watch”.</string>
+    <string name="wrong_code">This is not a code of HeartDeck. On the computer open “Now”, press “Find a sensor” and then “Through a phone or a watch”.</string>
     <string name="computer_none">Not connected</string>
     <string name="computer_off">Starts together with the sensor</string>
     <string name="computer_looking">Looking for the computer…</string>

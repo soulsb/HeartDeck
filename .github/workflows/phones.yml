@@ -46,7 +46,7 @@ jobs:
             echo "ANDROID_KEYSTORE=$RUNNER_TEMP/heartdeck.jks" >> "$GITHUB_ENV"
           fi
       - name: Tests and checks
-        run: gradle --no-daemon --console=plain testReleaseUnitTest lintRelease || { cat */build/reports/lint-results-release.txt 2>/dev/null; exit 1; }
+        run: gradle --no-daemon --console=plain testDebugUnitTest lintRelease || { cat */build/reports/lint-results-release.txt 2>/dev/null; exit 1; }
       - name: Build
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

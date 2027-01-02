@@ -33,8 +33,14 @@ jobs:
       APPLE_ID: ${{ secrets.APPLE_ID }}
       APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+  phones:
+    needs: version
+    uses: ./.github/workflows/phones.yml
+    secrets:
+      ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
   draft:
-    needs: [version, build]
+    needs: [version, build, phones]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

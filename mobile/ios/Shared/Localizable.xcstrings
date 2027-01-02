@@ -87,13 +87,13 @@
         }
       }
     },
-    "This is not a code of HeartDeck. On the computer press “Find my sensor” and then “Through a phone or a watch”.": {
+    "This is not a code of HeartDeck. On the computer press “Find a sensor” and then “Through a phone or a watch”.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This is not a code of HeartDeck. On the computer press “Find my sensor” and then “Through a phone or a watch”."
+            "value": "This is not a code of HeartDeck. On the computer press “Find a sensor” and then “Through a phone or a watch”."
           }
         },
         "ru": {
@@ -461,13 +461,13 @@
         }
       }
     },
-    "In HeartDeck on the computer press “Find my sensor” → “Through a phone or a watch”. A code appears.": {
+    "In HeartDeck on the computer press “Find a sensor” → “Through a phone or a watch”. A code appears.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "In HeartDeck on the computer press “Find my sensor” → “Through a phone or a watch”. A code appears."
+            "value": "In HeartDeck on the computer press “Find a sensor” → “Through a phone or a watch”. A code appears."
           }
         },
         "ru": {

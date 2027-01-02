@@ -99,7 +99,7 @@ struct ScannerView: View {
             RoundedRectangle(cornerRadius: 28).strokeBorder(Color.brand, lineWidth: 5).frame(width: 250, height: 250)
             VStack {
                 Spacer()
-                Text(wrong ? "This is not a code of HeartDeck. On the computer press “Find my sensor” and then “Through a phone or a watch”." : "Point the camera at the code in HeartDeck on the computer")
+                Text(wrong ? "This is not a code of HeartDeck. On the computer press “Find a sensor” and then “Through a phone or a watch”." : "Point the camera at the code in HeartDeck on the computer")
                     .font(.deck(17, .semibold))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white)
