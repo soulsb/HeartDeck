@@ -18,7 +18,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: apps-${{ github.workflow }}-${{ github.ref }}
+  group: probe-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: never
@@ -111,3 +111,21 @@ jobs:
         run: scripts/smoke/iphone.sh
       - name: For real devices, not signed
         run: scripts/iphone.sh archive
+
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cat > p.swift <<'S'
+          import Foundation
+          import Network
+          let p = NWParameters.tcp
+          p.defaultProtocolStack.applicationProtocols.insert(NWProtocolWebSocket.Options(), at: 0)
+          let c = NWConnection(to: .url(URL(string: "ws://127.0.0.1:47999/abcdefghjkmn/bridge")!), using: p)
+          c.start(queue: .main)
+          RunLoop.main.run(until: .now + 4)
+          S
+          (sleep 60 | nc -l 47999 > got.txt) &
+          swift p.swift || true
+          cat -v got.txt
