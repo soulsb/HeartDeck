@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     ble::{self, Radio, Search},
+    radios,
     settings::Source,
     sim,
     state::{HrState, Publisher, SourceKind, Status},
@@ -259,7 +260,7 @@ impl Engine {
                     sim::run(scenario, publisher, cancel).await;
                 }
                 Some(Source::Bluetooth { id, name }) => {
-                    publisher.reset(Some(SourceKind::Bluetooth), Some(name), Status::Searching);
+                    publisher.reset(Some(radios::kind(&id)), Some(name), Status::Searching);
                     ble::run(&*radio, &id, publisher, cancel).await;
                 }
             }

@@ -12,7 +12,8 @@ use std::{
 };
 
 use heartdeck_core::{
-    ble::{radio::SystemRadio, Search},
+    ble::{Device as Nearby, Search},
+    bridge::Hub,
     discord,
     effects::{Director, Effects, Moment, Show},
     engine::{Engine, Member},
@@ -23,6 +24,7 @@ use heartdeck_core::{
     logfile,
     people::{self, Person},
     phone::{self, Phone, PhoneStatus},
+    radios::Radios,
     roblox,
     run::{self, Runner},
     server::{Outputs, Server, ServerStatus},
@@ -45,7 +47,7 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tokio::{
-    sync::{mpsc, watch},
+    sync::{broadcast, mpsc, watch},
     task::AbortHandle,
 };
 
@@ -63,6 +65,8 @@ pub struct App {
     engine: Mutex<Engine>,
     server: Mutex<Server>,
     phone: Mutex<Phone>,
+    /// Phones and watches that send a heart rate.
+    hub: Arc<Hub>,
     language: watch::Sender<Language>,
     recorder: Mutex<Recorder>,
     /// Sessions of other people, by the number of the sensor. Locked after `recorder`.
@@ -200,9 +204,10 @@ impl App {
         let themes = Themes::new(config_dir.join("themes"));
         let views = themes.views(&store.get().looks);
         let recorder = Recorder::new(config_dir.join("sessions"), store.get().record);
+        let hub = Arc::new(Hub::default());
         let engine = Engine::new(
             tauri::async_runtime::handle().inner().clone(),
-            Arc::new(SystemRadio::default()),
+            Arc::new(Radios::new(hub.clone())),
         );
         engine.set_max_hr(store.get().max_hr.bpm());
         Self {
@@ -216,6 +221,7 @@ impl App {
             people: watch::Sender::new(Vec::new()),
             server: Mutex::new(Server::default()),
             phone: Mutex::new(Phone::default()),
+            hub,
             language: watch::Sender::new(Language::En),
             editing: AtomicBool::new(false),
             main_open: AtomicBool::new(false),
@@ -285,6 +291,11 @@ impl App {
             });
         }
         drop(others);
+        let mut used: Vec<_> = extras.iter().map(|extra| extra.id.clone()).collect();
+        if let Some(Source::Bluetooth { id, .. }) = &settings.source {
+            used.push(id.clone());
+        }
+        self.hub.set_used(used);
         let belt = treadmill::source(&settings);
         self.engine().set_treadmill(belt);
         if main {
@@ -592,6 +603,23 @@ impl App {
         server.start(runtime.inner(), port, avoid, outputs);
     }
 
+    pub fn phone_wishes(&self) -> broadcast::Receiver<Nearby> {
+        self.hub.wishes()
+    }
+
+    /// Makes the phone that asked for it the main sensor.
+    pub fn use_phone(&self, handle: &AppHandle, phone: Nearby) {
+        let source = Some(Source::Bluetooth {
+            id: phone.id,
+            name: phone.name.unwrap_or_default(),
+        });
+        if self.settings().source != source {
+            self.update(handle, |s| s.source = source);
+            self.apply_sources(true);
+            self.engine().set_searching(false);
+        }
+    }
+
     pub fn subscribe_phone(&self) -> watch::Receiver<PhoneStatus> {
         self.phone.lock().unwrap().subscribe()
     }
@@ -606,6 +634,7 @@ impl App {
             workout: self.workout().subscribe(),
             run: self.runner().subscribe(),
             people: self.people.subscribe(),
+            hub: self.hub.clone(),
         };
         let mut phone = self.phone.lock().unwrap();
         if wanted.on {
@@ -1404,16 +1433,23 @@ pub enum Link {
     GeometryDash,
     Strava,
     Garmin,
+    PhoneApp,
+    Ant,
 }
 
 #[tauri::command]
-pub fn open_link(link: Link) {
+pub fn open_link(app: State<'_, App>, link: Link) {
+    let russian = app.language() == Language::Ru;
     let page = match link {
         Link::Strava => return open_with_system("https://www.strava.com/upload/select"),
         Link::Garmin => return open_with_system("https://connect.garmin.com/modern/import-data"),
         Link::Release => "releases/latest",
         Link::Problem => "issues/new/choose",
         Link::Themes => "blob/main/docs/themes.md",
+        Link::PhoneApp if russian => "blob/main/docs/phone.ru.md",
+        Link::PhoneApp => "blob/main/docs/phone.md",
+        Link::Ant if russian => "blob/main/docs/ant.ru.md",
+        Link::Ant => "blob/main/docs/ant.md",
         Link::GeometryDash => "tree/main/mods/geometry-dash#readme",
     };
     open_with_system(format!("{}/{page}", env!("CARGO_PKG_REPOSITORY")));

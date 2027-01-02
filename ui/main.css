@@ -274,7 +274,7 @@ details li + li { margin-top: 8px; }
 #known li { padding: 0 10px 0 0; gap: 4px; }
 #known .use { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 8px 6px 8px 16px; border-radius: 0; background: none; text-align: left; }
 #known button.use:hover { background: var(--control); }
-#devices svg, #sensors svg { flex: none; width: 24px; height: 24px; color: var(--quiet); }
+#devices svg, #sensors svg, #via-open svg { flex: none; width: 24px; height: 24px; color: var(--quiet); }
 #known .on svg { color: var(--accent); }
 .about { width: 30px; height: 30px; padding: 0; border-radius: 50%; background: none; color: var(--accent); }
 .about i { display: block; width: 20px; height: 20px; margin: auto; border: 1.7px solid currentColor; border-radius: 50%; font: 600 13px/17px Georgia, serif; }
@@ -387,7 +387,12 @@ details li + li { margin-top: 8px; }
 /* Big screen */
 #phone-code { padding: 18px 16px 4px; border-top: 1px solid var(--line); text-align: center; }
 /* Cameras expect dark squares on white with a white margin, in the dark theme too. */
-#phone-qr { display: block; width: 216px; height: 216px; margin: 14px auto 10px; border-radius: 12px; background: #fff; fill: #000; shape-rendering: crispEdges; }
+#via-code { padding: 16px 16px 2px; border-top: 1px solid var(--line); text-align: center; }
+#via-code ol { max-width: 400px; margin: 0 auto; padding-left: 20px; list-style: decimal; text-align: left; }
+#via-code .link { padding: 0; min-height: 0; }
+#via-code li + li { margin-top: 6px; }
+#via-code .quiet { max-width: 400px; margin: 6px auto 14px; font-size: 12.5px; color: var(--quiet); }
+.qr { display: block; width: 216px; height: 216px; margin: 14px auto 10px; border-radius: 12px; background: #fff; fill: #000; shape-rendering: crispEdges; }
 #phone-link { margin-bottom: 6px; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
 #phone-allow { max-width: 400px; margin: 0 auto 14px; font-size: 12.5px; color: var(--quiet); }
 #phone-more .actions { margin-top: -8px; }

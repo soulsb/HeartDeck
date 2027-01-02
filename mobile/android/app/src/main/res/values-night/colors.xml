@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#1C1C1E</color>
+    <color name="card">#2A2A2D</color>
+    <color name="control">#3C3C41</color>
+    <color name="text">#F5F5F7</color>
+    <color name="quiet">#A5A5AC</color>
+    <color name="accent">#B6FF2E</color>
+    <color name="heart">#B6FF2E</color>
+    <color name="heart_detail">#111216</color>
+</resources>

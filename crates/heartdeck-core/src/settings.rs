@@ -22,6 +22,7 @@ pub enum Source {
     },
     Bluetooth {
         /// Bluetooth address on Windows and Linux, an identifier made up by the system on macOS.
+        /// Sensors that come another way have a prefix, see [`crate::radios`].
         id: String,
         name: String,
     },
@@ -59,6 +60,8 @@ pub enum DeviceKind {
     Strap,
     Armband,
     Watch,
+    /// Passes on what its own sensor says.
+    Phone,
     Other,
 }
 

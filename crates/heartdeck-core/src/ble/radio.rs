@@ -124,7 +124,7 @@ impl SystemRadio {
 
 #[async_trait]
 impl Radio for SystemRadio {
-    async fn availability(&self) -> Availability {
+    async fn availability(&self, _: Option<&str>) -> Availability {
         if permission_denied() {
             return Availability::NoPermission;
         }
@@ -139,7 +139,7 @@ impl Radio for SystemRadio {
         }
     }
 
-    fn scan(&self) -> ScanGuard {
+    fn scan(&self, _: Option<&str>) -> ScanGuard {
         ScanGuard::new(&self.scans)
     }
 

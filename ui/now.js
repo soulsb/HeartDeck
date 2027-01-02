@@ -54,13 +54,16 @@ function layoutNow() {
   if (!sensorsOpen) $("devices-title").hidden = $("devices").hidden = $("found").hidden = true;
   else $("home-overlay").hidden = true;
   const used = app.devices.find((d) => d.id === usedId());
-  $("sensors-icon").firstElementChild.setAttribute("href", `#i-${used && kindOf(used) !== "other" ? kindOf(used) : "heart"}`);
+  $("sensors-icon").firstElementChild.setAttribute("href", `#i-${used ? iconOf(kindOf(used)) : "heart"}`);
   $("sensors-name").textContent = used ? nameOf(used) : "";
   $("sensors-state").textContent = used ? stateOf(used) : "";
 }
 function openSensors(open) {
   sensorsOpen = open;
-  if (!open) invoke("search_sensors", { on: false });
+  if (!open) {
+    openVia(false);
+    invoke("search_sensors", { on: false });
+  }
   showPulse();
   $("content").scrollTop = 0;
 }

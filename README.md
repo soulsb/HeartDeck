@@ -29,6 +29,7 @@ Your hands are shaking in a 1v3, and nobody can see it. HeartDeck shows your hea
 | 🟦 **Geometry Dash** | _In the next version._ At which percent of a level your heart beats the fastest, with [our mod for Geode](mods/geometry-dash/README.md) |
 | 🧱 **Roblox** | _In the next version._ Every experience has a heart rate of its own |
 | ⌚ **With your sensor** | Chest straps, armbands and watches with Bluetooth |
+| 🛜 **Through your phone** | _In the next version._ The phone catches the sensor and sends your heart rate to the computer, also with the screen off. [Android, iPhone, Apple Watch](docs/phone.md) |
 | 📱 **On your phone** | _In the next version._ A second screen next to your monitor: point the camera at a code, nothing to install |
 | 🏃 **At a workout** | _In the next version._ Your heart rate and the color of its zone on the whole screen. An interval timer signals when you leave the zone and measures how fast you recover |
 | 👥 **With friends** | _In the next version._ Up to six sensors at once, each with a name, a color and a history of its own |
@@ -107,13 +108,13 @@ The treadmill has to support the standard Bluetooth fitness service (FTMS). Thos
 <details>
 <summary><b>My sensor is not found</b></summary>
 
-Put it on, because many sensors wake up only on the body. Disconnect it from your phone or watch: most sensors talk to one device at a time. On a watch, turn on heart rate broadcasting first. Sensors that only have ANT+ do not work yet.
+Put it on, because many sensors wake up only on the body. Disconnect it from your phone or watch: most sensors talk to one device at a time. On a watch, turn on heart rate broadcasting first. In the next version a [phone can catch the sensor](docs/phone.md) when the computer is too far away, and sensors that only have ANT+ work with a [USB receiver](docs/ant.md).
 </details>
 
 <details>
 <summary><b>Which sensors work?</b></summary>
 
-Any with the standard Bluetooth Heart Rate Service should. None has been confirmed on this list yet, so [tell us about yours](https://github.com/soulsb/HeartDeck/issues/new/choose), whether it works or not.
+Any with the standard Bluetooth Heart Rate Service should. For Apple Watch, Garmin, Samsung and Pixel see [Watches](docs/phone.md#other-watches). None has been confirmed on this list yet, so [tell us about yours](https://github.com/soulsb/HeartDeck/issues/new/choose), whether it works or not.
 </details>
 
 <details>

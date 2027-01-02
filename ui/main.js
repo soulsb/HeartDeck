@@ -64,10 +64,13 @@ let search = { active: false, problem: null, devices: [] };
 function guessKind(name) {
   if (/watch|forerunner|fenix|venu|vivo|epix|amazfit|band \d|galaxy|suunto|часы/i.test(name)) return "watch";
   if (/oh1|verity|rhythm|scosche|armband|hw\d|tickr fit/i.test(name)) return "armband";
-  if (/polar h\d|hrm|tickr|strap|h\d{2,}|h6|garmin|magene|coospo|heart ?rate/i.test(name)) return "strap";
+  if (/polar h\d|hrm|tickr|strap|h\d{2,}|h6|garmin|magene|coospo|heart ?rate|ant\+/i.test(name)) return "strap";
   return "other";
 }
-const kindOf = (device) => device.kind ?? guessKind(device.name);
+/** Comes through the HeartDeck app on a phone, see `PHONE` in radios.rs. */
+const viaPhone = (id) => Boolean(id?.startsWith("phone:"));
+const kindOf = ({ id, name, kind }) => kind ?? (viaPhone(id) && guessKind(name) !== "watch" ? "phone" : guessKind(name));
+const iconOf = (kind) => ({ other: "heart", phone: "mobile" })[kind] ?? kind;
 const nameOf = (device) => device.alias || device.name;
 /** The name the user gave to a sensor that calls itself `name`. */
 const ownName = (name) => nameOf(app?.devices.find((d) => d.name === name) ?? { name });
@@ -76,7 +79,7 @@ const usedId = () => (app?.source?.kind === "bluetooth" ? app.source.id : null);
 function icon(kind) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-  use.setAttribute("href", `#i-${kind === "other" ? "heart" : kind}`);
+  use.setAttribute("href", `#i-${iconOf(kind)}`);
   svg.append(use);
   return svg;
 }
@@ -113,7 +116,7 @@ const listFound = onceFor((found, used) => {
       const button = make("button", { textContent: t("sensor_connect") });
       const treadmill = kind === "treadmill";
       button.addEventListener("click", () => (treadmill ? connectTreadmill : connect)({ id, name: title }));
-      const row = make("li", {}, icon(treadmill ? "treadmill" : guessKind(title)), make("span", { className: "label", textContent: title }), button);
+      const row = make("li", {}, icon(treadmill ? "treadmill" : kindOf({ id, name: title })), make("span", { className: "label", textContent: title }), button);
       if (used && !treadmill) {
         // The first choice stays with the user, the next sensors are often of somebody else.
         const add = make("button", { textContent: t("people.add") });
@@ -136,7 +139,9 @@ function showPulse() {
   const fresh = source === null && devices.length === 0;
   const demo = source?.kind === "simulator";
   // Without a chosen sensor the search is all there is to report about.
-  const status = (source === null && search.problem) || heart.status;
+  // A receiver is a second way next to Bluetooth, so its trouble is told only in the list.
+  const problem = search.problem === "receiver_blocked" ? null : search.problem;
+  const status = (source === null && problem) || heart.status;
 
   $("pulse").classList.toggle("live", live);
   $("reading").hidden = !live;
@@ -149,14 +154,19 @@ function showPulse() {
     ? ""
     : status === "idle"
       ? search.active ? t("hint.searching") : t(fresh ? "hint.idle" : "hint.known")
-      : t(source === null && status === "bluetooth_off" ? "hint.bluetooth_search" : `hint.${status}`);
+      : viaPhone(usedId()) && ["searching", "not_found", "reconnecting"].includes(status)
+        ? t("hint.phone")
+        : t(source === null && status === "bluetooth_off" ? "hint.bluetooth_search" : `hint.${status}`);
   const blocked = ["bluetooth_off", "no_permission"].includes(status) ? status : null;
   $("system-settings").hidden = !blocked;
   $("system-settings").dataset.permission = String(blocked === "no_permission");
 
+  $("receiver-help").hidden = status !== "receiver_blocked";
+
   $("start").hidden = !fresh || search.active;
   $("search").classList.toggle("primary", !blocked);
-  $("found").hidden = !search.active && (!search.problem || source === null);
+  if (live && viaOpen && viaPhone(usedId())) openVia(false);
+  $("found").hidden = !search.active && !viaOpen && (!search.problem || source === null);
   $("devices-title").hidden = devices.length === 0;
   $("devices").hidden = fresh;
   $("home-overlay").hidden = fresh;
@@ -173,9 +183,10 @@ function showPulse() {
     ? `${t(`status.${search.problem}`)}. ${t(`hint.${search.problem}`)}`
     : found.length ? "" : t("sensor_none");
   $("search-note").hidden = !note;
+  $("search-help").hidden = search.problem !== "receiver_blocked";
   if ($("search-note").textContent !== note) $("search-note").textContent = note;
   $("found").querySelector(".spinner").hidden = !search.active;
-  $("search-stop").hidden = !search.active;
+  $("search-stop").hidden = !search.active && !viaOpen;
   layoutNow();
   showPeople();
   showTreadmill();
@@ -215,7 +226,7 @@ function updateDevice() {
   if (!now) return showDevice(null);
   const used = now.id === usedId();
   const kind = kindOf(now);
-  $("device-icon").firstElementChild.setAttribute("href", `#i-${kind === "other" ? "heart" : kind}`);
+  $("device-icon").firstElementChild.setAttribute("href", `#i-${iconOf(kind)}`);
   $("device-title").textContent = nameOf(now);
   $("device-status").textContent = used ? t(`status.${heart.status}`) : stateOf(now);
   $("device-kind").value = kind;
@@ -273,7 +284,11 @@ twice($("device-forget"), "device.forget", () => invoke("forget_device", { id: o
 const find = () => invoke("search_sensors", { on: true });
 $("search").addEventListener("click", find);
 $("add").addEventListener("click", find);
-$("search-stop").addEventListener("click", () => invoke("search_sensors", { on: false }));
+$("search-stop").addEventListener("click", () => {
+  openVia(false);
+  invoke("search_sensors", { on: false });
+  showPulse();
+});
 $("system-settings").addEventListener("click", (e) =>
   invoke("open_bluetooth_settings", { permission: e.target.dataset.permission === "true" }),
 );

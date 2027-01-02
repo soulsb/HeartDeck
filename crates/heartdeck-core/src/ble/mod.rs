@@ -1,6 +1,7 @@
 //! Bluetooth sensors: finding them, staying connected, getting back after a loss.
 //!
-//! The rules live here and are tested against a fake radio; [`radio`] is the real one.
+//! The rules live here and are tested against a fake radio; [`radio`] is the real one. Sensors that
+//! come another way, over ANT+ or through a phone, are radios too, see [`crate::radios`].
 
 pub mod radio;
 
@@ -29,6 +30,10 @@ pub enum Availability {
     Off,
     NoAdapter,
     NoPermission,
+    /// The ANT+ receiver is not plugged in.
+    NoReceiver,
+    /// The ANT+ receiver is there but cannot be opened.
+    ReceiverBlocked,
 }
 
 impl Availability {
@@ -38,6 +43,8 @@ impl Availability {
             Self::Off => Some(Status::BluetoothOff),
             Self::NoAdapter => Some(Status::NoAdapter),
             Self::NoPermission => Some(Status::NoPermission),
+            Self::NoReceiver => Some(Status::NoReceiver),
+            Self::ReceiverBlocked => Some(Status::ReceiverBlocked),
         }
     }
 }
@@ -137,25 +144,40 @@ pub enum ConnectError {
 }
 
 /// Counts users: the radio scans while at least one of these exists.
-pub struct ScanGuard(watch::Sender<usize>);
+pub struct ScanGuard(Vec<watch::Sender<usize>>);
 
 impl ScanGuard {
     pub fn new(users: &watch::Sender<usize>) -> Self {
         users.send_modify(|n| *n += 1);
-        Self(users.clone())
+        Self(vec![users.clone()])
+    }
+
+    /// For a radio that has nothing to switch on.
+    pub fn nothing() -> Self {
+        Self(Vec::new())
+    }
+
+    /// Holds what both hold.
+    pub fn and(mut self, mut other: Self) -> Self {
+        self.0.append(&mut other.0);
+        self
     }
 }
 
 impl Drop for ScanGuard {
     fn drop(&mut self) {
-        self.0.send_modify(|n| *n -= 1);
+        for users in &self.0 {
+            users.send_modify(|n| *n -= 1);
+        }
     }
 }
 
 #[async_trait]
 pub trait Radio: Send + Sync + 'static {
-    async fn availability(&self) -> Availability;
-    fn scan(&self) -> ScanGuard;
+    /// Whether the sensor with this id can be reached at all, or any sensor without an id.
+    async fn availability(&self, id: Option<&str>) -> Availability;
+    /// Listens for the sensor with this id, or for all without one.
+    fn scan(&self, id: Option<&str>) -> ScanGuard;
     /// Sensors and treadmills that were heard from recently.
     async fn nearby(&self) -> Vec<Device>;
     /// Whether [`Radio::connect`] can be tried with this id.
@@ -247,10 +269,10 @@ impl<L: Listener> Session<'_, L> {
     }
 
     async fn find(&self) {
-        let _scan = self.radio.scan();
+        let _scan = self.radio.scan(Some(self.id));
         let mut since = Instant::now();
         loop {
-            if let Some(problem) = self.radio.availability().await.problem() {
+            if let Some(problem) = self.radio.availability(Some(self.id)).await.problem() {
                 self.listener.status(problem);
                 since = Instant::now();
             } else if self.radio.known(self.id).await {
@@ -310,10 +332,10 @@ pub(crate) async fn search(radio: &dyn Radio, out: &watch::Sender<Search>) {
         active: true,
         ..Search::default()
     });
-    let scan = radio.scan();
+    let scan = radio.scan(None);
     let start = Instant::now();
     while start.elapsed() < SEARCH_TIME {
-        let problem = radio.availability().await.problem();
+        let problem = radio.availability(None).await.problem();
         let mut devices = radio.nearby().await;
         // A stable order: a list that jumps with the signal strength is hard to click.
         devices.sort_by(|a, b| {

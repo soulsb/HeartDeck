@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hint">Часы станут датчиком пульса</string>
+    <string name="starting">Включаю…</string>
+    <string name="waiting">На компьютере нажми «Найти датчик»</string>
+    <string name="connected">Подключено</string>
+    <string name="sending">Передаю твой пульс</string>
+    <string name="denied">Разреши доступ к пульсу и устройствам поблизости</string>
+    <string name="no_bluetooth">Включи Bluetooth</string>
+    <string name="start">Включить</string>
+    <string name="stop">Выключить</string>
+    <string name="settings">Настройки</string>
+</resources>

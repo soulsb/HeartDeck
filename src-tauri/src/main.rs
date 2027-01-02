@@ -25,7 +25,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{broadcast::error::RecvError, mpsc, watch};
 
 /// Argument of the start together with the system.
 const HIDDEN: &str = "--hidden";
@@ -117,6 +117,21 @@ fn follow_members(handle: &AppHandle, mut members: watch::Receiver<Vec<Member>>)
             app.record_members(&now);
             app.show_people();
             app.send(&handle, "members", now);
+        }
+    });
+}
+
+/// Phones that were just paired become the sensor by themselves.
+fn follow_phones(handle: &AppHandle) {
+    let handle = handle.clone();
+    let mut wishes = handle.state::<App>().phone_wishes();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match wishes.recv().await {
+                Ok(phone) => handle.state::<App>().use_phone(&handle, phone),
+                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => return,
+            }
         }
     });
 }
@@ -374,6 +389,7 @@ fn main() {
             });
             forward(handle, "people", people, |_, _| {});
             follow_members(handle, members);
+            follow_phones(handle);
             forward(handle, "twitch", twitch, |handle, status| {
                 handle.state::<App>().after_twitch(handle, status)
             });

@@ -181,7 +181,7 @@ impl Recorder {
 
     /// Takes every new state. The error is reported once per problem.
     pub fn feed(&mut self, state: &HrState) -> io::Result<()> {
-        let real = state.source == Some(SourceKind::Bluetooth);
+        let real = !matches!(state.source, None | Some(SourceKind::Simulator));
         let owner = &self.owner;
         let same_device =
             |r: &Running| real && r.device == state.device && r.owner.sensor == owner.sensor;

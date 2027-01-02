@@ -160,7 +160,9 @@ Stop-Process -Id $process.Id; $process.WaitForExit(); Wait 1
   Set-Content (Join-Path $config 'settings.json') -Encoding ascii
 $process = Start-Process $Exe -PassThru
 Wait 8
-$address = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).IPv4Address.IPAddress
+# Not Get-NetIPConfiguration: it stops with an error when an adapter is there twice.
+$route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1
+$address = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
 $page = Invoke-WebRequest "http://${address}:47820/smoketestkey/" -UseBasicParsing
 Check ($page.StatusCode -eq 200 -and $page.Content -match 'big.js') "the page for a phone opens at $address"
 $code = try { (Invoke-WebRequest "http://${address}:47820/api/heart" -UseBasicParsing).StatusCode } catch { [int]$_.Exception.Response.StatusCode }

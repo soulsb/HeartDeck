@@ -38,7 +38,7 @@ Both `/ws` and `/api/heart` give the same object:
 | `type` | Always `heart`. Skip messages with other types: they may be added later |
 | `version` | Grows only when a change breaks existing readers. New fields do not change it |
 | `status` | See below |
-| `source` | `bluetooth`, `simulator` or `null` |
+| `source` | `bluetooth`, `ant` (a USB receiver), `phone` (the HeartDeck app on a phone), `simulator` or `null` |
 | `device` | Sensor name or `null` |
 | `bpm` | Heart rate, or `null` when there is no current value. An old number is never repeated |
 | `zone` | Effort zone from 1 to 5 by the maximum heart rate in the settings, or `null` together with `bpm` |
@@ -48,7 +48,7 @@ Both `/ws` and `/api/heart` give the same object:
 | `battery` | Percent or `null` |
 | `updated_at` | Unix time in milliseconds of the last change |
 
-`status` is one of `idle`, `searching`, `connecting`, `connected`, `no_contact`, `reconnecting`, `not_found`, `bluetooth_off`, `no_adapter`, `no_permission`, `unsupported`. `bpm` is a number only while it is `connected`.
+`status` is one of `idle`, `searching`, `connecting`, `connected`, `no_contact`, `reconnecting`, `not_found`, `bluetooth_off`, `no_adapter`, `no_permission`, `unsupported`, `no_receiver`, `receiver_blocked`. `bpm` is a number only while it is `connected`.
 
 A program that reads slowly gets the latest state, not every state in between.
 
@@ -83,6 +83,8 @@ The [mod](../mods/geometry-dash) reads the port and the key from `geometry-dash.
 ## The screen for a phone
 
 *Big screen → On your phone* starts a second, separate server that the local network can reach, on the first free port from 47820 to 47839. It is off by default. It has one page and the feed for that page, both under a secret key: `http://192.168.1.20:47820/<key>/`. Everything else gets `404`, also `/api/heart` and `/ws` without the key. The feed has only the status, the heart rate, the zone, the percentage and the language, and may change at any time. The connection is not encrypted.
+
+Under the same key phones can also send a heart rate: [docs/phone-protocol.md](phone-protocol.md).
 
 ## Who can read it
 

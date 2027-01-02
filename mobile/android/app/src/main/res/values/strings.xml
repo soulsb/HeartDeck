@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">HeartDeck</string>
+    <string name="no_bpm" translatable="false">––</string>
+    <string name="bpm">bpm</string>
+    <string name="bpm_of">%1$d bpm</string>
+    <string name="battery_of">%1$d%%</string>
+    <string name="start_hint">Put your sensor on and find it</string>
+
+    <string name="sensor">Sensor</string>
+    <string name="find">Find a sensor</string>
+    <string name="demo">Demo</string>
+    <string name="demo_try">Try without a sensor</string>
+    <string name="change">Change</string>
+    <string name="looking">Looking for sensors…</string>
+    <string name="looking_hint">Put the sensor on: many of them sleep without skin contact. If it is connected to another device, disconnect it there.</string>
+    <string name="cancel">Cancel</string>
+    <string name="unnamed">Sensor %1$s</string>
+    <string name="sensor_off">Off</string>
+    <string name="sensor_looking">Connecting…</string>
+    <string name="sensor_connected">Connected</string>
+    <string name="sensor_no_contact">No skin contact</string>
+    <string name="sensor_lost">Connection lost, reconnecting…</string>
+    <string name="sensor_no_bluetooth">Bluetooth is off</string>
+    <string name="bluetooth_denied">HeartDeck needs the “Nearby devices” permission to read the sensor.</string>
+    <string name="location_off">This version of Android finds Bluetooth sensors only while the location is on. HeartDeck does not use the location itself.</string>
+
+    <string name="computer">Computer</string>
+    <string name="pair">Connect a computer</string>
+    <string name="pair_note">In HeartDeck on the computer press “Find a sensor” → “Through a phone or a watch”. A code appears.</string>
+    <string name="scan">Point the camera at the code in HeartDeck on the computer</string>
+    <string name="wrong_code">This is not a code of HeartDeck. On the computer open “Now”, press “Find a sensor” and then “Through a phone or a watch”.</string>
+    <string name="computer_none">Not connected</string>
+    <string name="computer_off">Starts together with the sensor</string>
+    <string name="computer_looking">Looking for the computer…</string>
+    <string name="computer_shown">Shows your heart rate</string>
+    <string name="computer_not_chosen">Shows another sensor</string>
+    <string name="computer_help">Is HeartDeck running on the computer, and are both in the same Wi-Fi? If you took a new link there, disconnect here and scan the new code.</string>
+    <string name="use">Show mine</string>
+    <string name="computer_forget">Disconnect</string>
+    <string name="computer_forget_title">Disconnect from the computer?</string>
+
+    <string name="phone">On this phone</string>
+    <string name="window">Above games</string>
+    <string name="window_note">Drag it with a finger</string>
+    <string name="window_ask">Android asks for a permission to draw above other apps. Find HeartDeck in the list and allow it, then turn this on again.</string>
+    <string name="window_show">Above games</string>
+    <string name="window_hide">Hide from games</string>
+    <string name="widget_name">Heart rate</string>
+    <string name="widget_add">Add to the home screen</string>
+    <string name="widget_by_hand">Hold a finger on the home screen, choose “Widgets” and find HeartDeck.</string>
+    <string name="widget_off">Tap to start</string>
+    <string name="battery">Does it stop when the screen is off?</string>
+    <string name="battery_text">To save the battery, some phones stop apps in the background. Open the battery settings of HeartDeck and choose “No restrictions”. On Xiaomi and POCO also allow “Autostart”.</string>
+    <string name="open_settings">Open settings</string>
+
+    <string name="start">Start</string>
+    <string name="stop">Turn off</string>
+    <string name="channel">Heart rate</string>
+</resources>

@@ -1,0 +1,38 @@
+# Started by hand: sends the apps for iPhone and Apple Watch to TestFlight.
+name: testflight
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upload:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: XcodeGen, brew takes ten minutes for it here
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R yonaskolb/XcodeGen -p xcodegen.zip -D "$RUNNER_TEMP"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - run: scripts/iphone.sh archive
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+      - name: Upload
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_KEY: ${{ secrets.APPSTORE_KEY }}
+          APPSTORE_KEY_FILE: ${{ runner.temp }}/AuthKey.p8
+        run: |
+          if [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPSTORE_KEY_ID" ] || [ -z "$APPSTORE_ISSUER_ID" ] || [ -z "$APPSTORE_KEY" ]; then
+            echo "::error::Add the secrets APPLE_TEAM_ID, APPSTORE_KEY_ID, APPSTORE_ISSUER_ID and APPSTORE_KEY, see CONTRIBUTING.md"
+            exit 1
+          fi
+          (umask 077 && printf '%s\n' "$APPSTORE_KEY" > "$APPSTORE_KEY_FILE")
+          scripts/iphone.sh upload
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"

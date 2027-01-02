@@ -52,10 +52,10 @@ impl FakeRadio {
 
 #[async_trait]
 impl Radio for FakeRadio {
-    async fn availability(&self) -> Availability {
+    async fn availability(&self, _: Option<&str>) -> Availability {
         *self.availability.lock().unwrap()
     }
-    fn scan(&self) -> ScanGuard {
+    fn scan(&self, _: Option<&str>) -> ScanGuard {
         ScanGuard::new(&self.scans)
     }
     async fn nearby(&self) -> Vec<Device> {
