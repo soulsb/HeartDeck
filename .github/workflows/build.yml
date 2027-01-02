@@ -3,7 +3,7 @@ on:
   push:
     branches: ["**"]
     # The apps for phones have a workflow of their own.
-    paths-ignore: ["mobile/**", "scripts/smoke/android.sh", "scripts/smoke/iphone.sh", ".github/workflows/phones.yml"]
+    paths-ignore: ["mobile/**", "scripts/iphone.sh", "scripts/smoke/android.sh", "scripts/smoke/iphone.sh", ".github/workflows/phones.yml", ".github/workflows/testflight.yml"]
   workflow_call:
     # Only the release passes these. Without them the Mac app gets a signature without a name.
     secrets:

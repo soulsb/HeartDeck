@@ -5,6 +5,8 @@ on:
     paths:
       - "mobile/**"
       - "crates/heartdeck-core/src/{bridge,phone}.rs"
+      - "scripts/iphone.sh"
+      - "scripts/smoke/{android,iphone}.sh"
       - ".github/workflows/phones.yml"
   workflow_call:
     secrets:
@@ -85,3 +87,17 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - run: scripts/smoke/android.sh apk
+
+  iphone:
+    # The arm64 machines are often not available, see build.yml.
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: which xcodegen || brew install --quiet xcodegen
+      - run: cargo build -p heartdeck-core --example computer --locked
+      - name: Tests, and the app in a simulator
+        run: scripts/smoke/iphone.sh
+      - name: For real devices, not signed
+        run: scripts/iphone.sh archive

@@ -1,5 +1,5 @@
 plugins {
-    id("com.android.application") version "9.6.0" apply false
+    id("com.android.application") version "9.5.0" apply false
 }
 
 // One version for the whole project: the apps are released together with the program.
