@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bpm">уд/мин</string>
+    <string name="bpm_of">%1$d уд/мин</string>
+    <string name="battery_of">%1$d%%</string>
+    <string name="start_hint">Надень датчик и найди его</string>
+
+    <string name="sensor">Датчик</string>
+    <string name="find">Найти датчик</string>
+    <string name="demo">Демо</string>
+    <string name="demo_try">Попробовать без датчика</string>
+    <string name="change">Сменить</string>
+    <string name="looking">Ищу датчики…</string>
+    <string name="looking_hint">Надень датчик: без контакта с кожей многие спят. Если он подключён к другому устройству, отключи его там.</string>
+    <string name="cancel">Отмена</string>
+    <string name="unnamed">Датчик %1$s</string>
+    <string name="sensor_off">Выключен</string>
+    <string name="sensor_looking">Подключаюсь…</string>
+    <string name="sensor_connected">Подключён</string>
+    <string name="sensor_no_contact">Нет контакта с кожей</string>
+    <string name="sensor_lost">Связь пропала, подключаюсь снова…</string>
+    <string name="sensor_no_bluetooth">Bluetooth выключен</string>
+    <string name="bluetooth_denied">Чтобы читать датчик, HeartDeck нужно разрешение «Устройства поблизости».</string>
+    <string name="location_off">Эта версия Android находит датчики Bluetooth, только когда включена геолокация. Сам HeartDeck место не узнаёт.</string>
+
+    <string name="computer">Компьютер</string>
+    <string name="pair">Подключить компьютер</string>
+    <string name="pair_note">В HeartDeck на компьютере нажми «Найти датчик» → «Через телефон или часы». Появится код.</string>
+    <string name="scan">Наведи камеру на код в HeartDeck на компьютере</string>
+    <string name="wrong_code">Это не код HeartDeck. На компьютере открой «Сейчас», нажми «Найти датчик» и потом «Через телефон или часы».</string>
+    <string name="computer_none">Не подключён</string>
+    <string name="computer_off">Включится вместе с датчиком</string>
+    <string name="computer_looking">Ищу компьютер…</string>
+    <string name="computer_shown">Показывает твой пульс</string>
+    <string name="computer_not_chosen">Показывает другой датчик</string>
+    <string name="computer_help">Запущен ли HeartDeck на компьютере и одна ли у них сеть Wi-Fi? Если там взяли новую ссылку, отключись здесь и наведи камеру на новый код.</string>
+    <string name="use">Показать мой</string>
+    <string name="computer_forget">Отключить</string>
+    <string name="computer_forget_title">Отключить компьютер?</string>
+
+    <string name="phone">На этом телефоне</string>
+    <string name="window">Поверх игр</string>
+    <string name="window_note">Перетащи пальцем куда удобно</string>
+    <string name="window_ask">Android просит разрешение показывать окна поверх других приложений. Найди в списке HeartDeck, разреши и включи ещё раз.</string>
+    <string name="window_show">Поверх игр</string>
+    <string name="window_hide">Убрать с игр</string>
+    <string name="widget_name">Пульс</string>
+    <string name="widget_add">Добавить на домашний экран</string>
+    <string name="widget_by_hand">Подержи палец на домашнем экране, выбери «Виджеты» и найди HeartDeck.</string>
+    <string name="widget_off">Коснись, чтобы включить</string>
+    <string name="battery">Пульс пропадает с выключенным экраном?</string>
+    <string name="battery_text">Чтобы беречь заряд, некоторые телефоны останавливают приложения в фоне. Открой для HeartDeck настройку батареи и выбери «Нет ограничений». На Xiaomi и POCO ещё разреши «Автозапуск».</string>
+    <string name="open_settings">Открыть настройки</string>
+
+    <string name="start">Включить</string>
+    <string name="stop">Выключить</string>
+    <string name="channel">Пульс</string>
+</resources>

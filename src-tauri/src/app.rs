@@ -616,6 +616,7 @@ impl App {
         if self.settings().source != source {
             self.update(handle, |s| s.source = source);
             self.apply_sources(true);
+            self.engine().set_searching(false);
         }
     }
 
@@ -1432,16 +1433,23 @@ pub enum Link {
     GeometryDash,
     Strava,
     Garmin,
+    PhoneApp,
+    Ant,
 }
 
 #[tauri::command]
-pub fn open_link(link: Link) {
+pub fn open_link(app: State<'_, App>, link: Link) {
+    let russian = app.language() == Language::Ru;
     let page = match link {
         Link::Strava => return open_with_system("https://www.strava.com/upload/select"),
         Link::Garmin => return open_with_system("https://connect.garmin.com/modern/import-data"),
         Link::Release => "releases/latest",
         Link::Problem => "issues/new/choose",
         Link::Themes => "blob/main/docs/themes.md",
+        Link::PhoneApp if russian => "blob/main/docs/phone.ru.md",
+        Link::PhoneApp => "blob/main/docs/phone.md",
+        Link::Ant if russian => "blob/main/docs/ant.ru.md",
+        Link::Ant => "blob/main/docs/ant.md",
         Link::GeometryDash => "tree/main/mods/geometry-dash#readme",
     };
     open_with_system(format!("{}/{page}", env!("CARGO_PKG_REPOSITORY")));

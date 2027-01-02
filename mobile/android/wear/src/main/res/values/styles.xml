@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#B6FF2E</color>
+    <color name="on_brand">#111216</color>
+    <color name="control">#3C3C41</color>
+    <color name="text">#F5F5F7</color>
+    <style name="HeartDeck" parent="@android:style/Theme.DeviceDefault">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:fontFamily">@font/exo2</item>
+    </style>
+</resources>

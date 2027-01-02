@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The colors of ui/main.css. -->
+<resources>
+    <color name="ground">#F5F5F7</color>
+    <color name="card">#FFFFFF</color>
+    <color name="control">#E9E9ED</color>
+    <color name="text">#1D1D1F</color>
+    <color name="quiet">#66666C</color>
+    <color name="brand">#B6FF2E</color>
+    <color name="on_brand">#111216</color>
+    <color name="accent">#3F6B00</color>
+    <color name="heart">#111216</color>
+    <color name="heart_detail">#B6FF2E</color>
+</resources>

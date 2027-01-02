@@ -1,0 +1,87 @@
+name: phones
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "mobile/**"
+      - "crates/heartdeck-core/src/{bridge,phone}.rs"
+      - ".github/workflows/phones.yml"
+  workflow_call:
+    secrets:
+      ANDROID_KEYSTORE:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phones-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile/android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('mobile/android/**/*.gradle.kts') }}
+      - name: The key for the signature
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/heartdeck.jks"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/heartdeck.jks" >> "$GITHUB_ENV"
+          fi
+      - name: Tests and checks
+        run: gradle --no-daemon --console=plain testReleaseUnitTest lintRelease || { cat */build/reports/lint-results-release.txt 2>/dev/null; exit 1; }
+      - name: Build
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          gradle --no-daemon --console=plain assembleRelease :app:assembleDebug :wear:assembleDebug
+          mkdir out
+          cp app/build/outputs/apk/release/app-release.apk out/HeartDeck-Android.apk
+          cp wear/build/outputs/apk/release/wear-release.apk out/HeartDeck-WearOS.apk
+          ls -l out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: heartdeck-android
+          path: mobile/android/out/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-debug
+          path: mobile/android/*/build/outputs/apk/debug/*.apk
+          retention-days: 1
+
+  # The app in an emulator sends the demo to the same code that runs in HeartDeck on a computer.
+  android-smoke:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update -q && sudo apt-get install -yq libdbus-1-dev
+      - run: cargo build -p heartdeck-core --example computer --locked
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-debug
+          path: apk
+      - name: Let the emulator use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: scripts/smoke/android.sh apk

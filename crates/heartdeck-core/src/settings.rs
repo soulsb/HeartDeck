@@ -60,6 +60,8 @@ pub enum DeviceKind {
     Strap,
     Armband,
     Watch,
+    /// Passes on what its own sensor says.
+    Phone,
     Other,
 }
 
