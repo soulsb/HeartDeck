@@ -23,7 +23,7 @@
         android:layout_height="wrap_content"
         android:fontFamily="@font/exo2"
         android:fontFeatureSettings="tnum"
-        android:fontVariationSettings="&quot;wght&quot; 750"
+        android:fontVariationSettings="'wght' 750"
         android:includeFontPadding="false"
         android:minWidth="40dp"
         android:textColor="#F5F5F7"
