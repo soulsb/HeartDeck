@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace = "io.github.soulsb.heartdeck"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         // The same for the phone and the watch, as Google Play expects.

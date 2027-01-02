@@ -18,7 +18,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: phones-${{ github.workflow }}-${{ github.ref }}
+  group: apps-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: never
@@ -75,6 +75,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - run: sudo apt-get update -q && sudo apt-get install -yq libdbus-1-dev
       - run: cargo build -p heartdeck-core --example computer --locked
       - uses: actions/download-artifact@v8
@@ -95,6 +97,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: XcodeGen, brew takes ten minutes for it here
         env:
           GH_TOKEN: ${{ github.token }}
