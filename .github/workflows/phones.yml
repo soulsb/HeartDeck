@@ -18,7 +18,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: phones-${{ github.workflow }}-${{ github.ref }}
+  group: apps-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: never

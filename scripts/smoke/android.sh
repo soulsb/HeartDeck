@@ -31,7 +31,8 @@ picture() {
 fail() {
   echo "FAILED: $1"
   cat computer.log
-  "$adb" logcat -d -t 400 | grep -iE "AndroidRuntime|heartdeck" | tail -60
+  "$adb" logcat -d -b crash | tail -40
+  "$adb" logcat -d | grep -i heartdeck | tail -40 || true
   picture failed
   exit 1
 }
@@ -49,6 +50,7 @@ expect() {
 "$adb" shell am start -W -n $app/.MainActivity
 sleep 4
 picture first
+"$adb" shell pidof $app > /dev/null || fail "it stays open"
 
 "$adb" shell appops set $app SYSTEM_ALERT_WINDOW allow
 "$adb" shell am force-stop $app
