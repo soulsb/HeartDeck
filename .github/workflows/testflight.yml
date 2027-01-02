@@ -10,7 +10,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - run: which xcodegen || brew install --quiet xcodegen
+      - name: XcodeGen, brew takes ten minutes for it here
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R yonaskolb/XcodeGen -p xcodegen.zip -D "$RUNNER_TEMP"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - run: scripts/iphone.sh archive
         env:
           BUILD_NUMBER: ${{ github.run_number }}

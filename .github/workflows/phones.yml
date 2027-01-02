@@ -95,7 +95,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
-      - run: which xcodegen || brew install --quiet xcodegen
+      - name: XcodeGen, brew takes ten minutes for it here
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R yonaskolb/XcodeGen -p xcodegen.zip -D "$RUNNER_TEMP"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - run: cargo build -p heartdeck-core --example computer --locked
       - name: Tests, and the app in a simulator
         run: scripts/smoke/iphone.sh
