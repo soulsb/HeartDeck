@@ -7,11 +7,18 @@ adb=$ANDROID_HOME/platform-tools/adb
 image="system-images;android-35;google_apis;x86_64"
 app=io.github.soulsb.heartdeck
 
-yes | "$tools/sdkmanager" --install "$image" emulator > /dev/null 2>&1 || true
+# Both tools have to look for the phone in the same folder.
+export ANDROID_AVD_HOME=$HOME/.android/avd
+mkdir -p "$ANDROID_AVD_HOME"
+(yes || true) 2> /dev/null | "$tools/sdkmanager" --install "$image" emulator | grep -v "%" || true
 echo no | "$tools/avdmanager" create avd -n phone -k "$image" -d pixel_7 > /dev/null
 "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect > emulator.log 2>&1 &
-timeout 300 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
+emulator=$!
+# When it does not start, there is no reason to wait.
+(while kill -0 $emulator 2> /dev/null; do sleep 2; done; echo "The emulator has stopped"; tail -40 emulator.log; kill $$) &
+timeout 400 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done' ||
+  { tail -40 emulator.log; exit 1; }
 "$adb" shell settings put global window_animation_scale 0
 "$adb" shell cmd locale set-app-locales $app --locales ru-RU || true
 
@@ -80,4 +87,5 @@ picture other
 
 "$adb" logcat -d | grep -A12 "FATAL EXCEPTION" && fail "no crashes"
 echo "The app for phones works"
+trap "" TERM
 "$adb" emu kill || true

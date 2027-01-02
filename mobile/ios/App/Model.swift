@@ -30,6 +30,8 @@ final class Model {
     @ObservationIgnored private var clock: Timer?
     @ObservationIgnored private var second = 0
     @ObservationIgnored private var watchHeard = Date.distantPast
+    /// The last messages of a watch that was just told to stop do not turn it on again.
+    @ObservationIgnored private var watchQuiet = Date.distantPast
     @ObservationIgnored private var activity: Activity<PulseActivity>?
     @ObservationIgnored private var drawn = Date.distantPast
     @ObservationIgnored private var background = UIBackgroundTaskIdentifier.invalid
@@ -100,6 +102,10 @@ final class Model {
     func stop() {
         guard running else { return }
         running = false
+        if sensor == .watch {
+            watch.stop()
+            watchQuiet = .now + 5
+        }
         clock?.invalidate()
         strap.disconnect()
         bridge?.stop()
@@ -143,6 +149,7 @@ final class Model {
 
     /// Starting on the watch is a choice: the watch becomes the sensor.
     private func hearWatch(_ rate: Int?) {
+        guard watchQuiet < .now else { return }
         if sensor != .watch { choose(.watch) } else if !running { start() }
         watchHeard = .now
         stayAwake()
@@ -205,6 +212,11 @@ final class Model {
 
     private var content: ActivityContent<PulseActivity.ContentState> {
         .init(state: .init(bpm: bpm, shown: computer == .shown), staleDate: .now + 30)
+    }
+
+    /// iOS lets it begin only while the app is open.
+    func opened() {
+        if running, activity == nil { startActivity() }
     }
 
     private func startActivity() {

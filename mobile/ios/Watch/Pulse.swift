@@ -105,5 +105,12 @@ extension Pulse: HKLiveWorkoutBuilderDelegate, HKWorkoutSessionDelegate, WCSessi
         }
     }
 
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard message["stop"] != nil else { return }
+        Task { @MainActor in
+            if running { stop() }
+        }
+    }
+
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {}
 }

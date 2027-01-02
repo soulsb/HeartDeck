@@ -42,7 +42,7 @@ fail() {
 }
 # Waits until the computer has printed something like this.
 expect() {
-  for _ in $(seq 60); do
+  for _ in $(seq 120); do
     tail -n "+$((${2:-0} + 1))" computer.log | grep -q "$1" && return
     sleep 1
   done
@@ -54,7 +54,7 @@ open_app() {
 
 xcrun simctl install "$phone" $products/Debug-iphonesimulator/HeartDeck.app
 open_app
-sleep 12
+sleep 25
 picture first
 
 open_app -test-demo YES -test-link $link
@@ -65,7 +65,7 @@ picture paired
 
 echo "Another app is in front: the heart rate stays at the top"
 xcrun simctl launch "$phone" com.apple.Preferences
-sleep 5
+sleep 15
 picture island
 xcrun simctl launch "$phone" $app
 

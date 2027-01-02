@@ -17,6 +17,10 @@ final class WatchLink: NSObject, WCSessionDelegate {
         WCSession.isSupported() && WCSession.default.activationState == .activated && WCSession.default.isPaired
     }
 
+    func stop() {
+        if paired, WCSession.default.isReachable { WCSession.default.sendMessage(["stop": true], replyHandler: nil) }
+    }
+
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         let (bpm, over) = (message["bpm"] as? Int, message["end"] != nil)
         Task { @MainActor in
