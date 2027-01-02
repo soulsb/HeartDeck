@@ -20,6 +20,7 @@
 //! 5300 @kill                      also @death, @round, @tilt and @complete
 //! 6000 @try 12 128 Stereo Madness  attempt (0 in practice), number and name of a level
 //! 7000 @at 43                      percent of the level reached by now
+//! 8000 @start                      an effort of a workout begins
 //! 9000 @work 4 120 95 168          a finished effort of a workout: zone, its seconds, those in the
 //!                                  zone, average heart rate or `-`
 //! 69000 @fall 171 143              heart rate at the end of that effort and a minute later
@@ -35,6 +36,7 @@ use chrono::{DateTime, Local, TimeZone};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    fit::{self, Activity, Lap, LapKind, Sport, Summary},
     state::{HrState, SourceKind},
     workout::{Effort, Event, Fall},
     zones,
@@ -214,6 +216,7 @@ impl Recorder {
     /// Writes down what a workout has found out.
     pub fn workout(&mut self, event: &Event, now: u64) -> io::Result<()> {
         let line = match event {
+            Event::Started => "@start".into(),
             Event::Worked(effort) => {
                 let average = effort.average.map_or("-".into(), |bpm| bpm.to_string());
                 let Effort {
@@ -487,6 +490,8 @@ struct Record {
     levels: Vec<Level>,
     playing: Option<Playing>,
     efforts: Vec<Effort>,
+    /// From when to when each of them went on.
+    spans: Vec<(u64, u64)>,
 }
 
 /// Reads saved sessions. Does not hold the recorder, so slow disks do not delay the recording.
@@ -515,6 +520,7 @@ impl History {
             levels,
             playing,
             efforts,
+            ..
         } = self.read(id, max_hr)?;
         let lowest = |zone| (0..=max_hr).find(|&bpm| zones::zone(bpm, max_hr) == zone);
         Ok(SessionDetails {
@@ -576,6 +582,61 @@ impl History {
         Ok(csv)
     }
 
+    /// The whole session as a FIT file, which Strava, Garmin Connect and others read.
+    pub fn fit(&self, id: u64, max_hr: u16, sport: Sport) -> io::Result<Vec<u8>> {
+        let record = self.read(id, max_hr)?;
+        let samples = &record.samples;
+        let summary = |from: u64, to: u64| {
+            let inside = |s: &&Sample| (from..to).contains(&s.at);
+            let part: Vec<_> = samples.iter().filter(inside).copied().collect();
+            stats(&part, max_hr).map(|s| Summary {
+                min: s.min,
+                average: s.average,
+                max: s.max,
+            })
+        };
+        let beats: Vec<_> = samples
+            .iter()
+            .filter_map(|s| Some((s.at, s.bpm?)))
+            .collect();
+        let (Some(&(first, _)), Some(&(last, _))) = (beats.first(), beats.last()) else {
+            return Err(io::ErrorKind::InvalidData.into());
+        };
+        // Everything around the efforts is a lap too: together they make the whole session.
+        let mut parts = Vec::new();
+        let mut from = first;
+        for (i, &(start, end)) in record.spans.iter().enumerate() {
+            let kind = if i == 0 {
+                LapKind::WarmUp
+            } else {
+                LapKind::Rest
+            };
+            parts.push((from, start, kind));
+            parts.push((start, end, LapKind::Active));
+            from = end;
+        }
+        let kind = match record.spans.len() {
+            0 => LapKind::Active,
+            _ => LapKind::CoolDown,
+        };
+        parts.push((from, last, kind));
+        let laps = parts.into_iter().map(|(from, to, kind)| Lap {
+            from,
+            to,
+            kind,
+            summary: summary(from, to + u64::from(to == last)),
+        });
+        let start = DateTime::from_timestamp_millis(id as i64).unwrap_or_default();
+        Ok(fit::encode(&Activity {
+            start: id,
+            offset_s: start.with_timezone(&Local).offset().local_minus_utc(),
+            sport,
+            summary: summary(first, last + 1),
+            laps: laps.collect(),
+            beats,
+        }))
+    }
+
     fn read(&self, id: u64, max_hr: u16) -> io::Result<Record> {
         let text = String::from_utf8_lossy(&fs::read(path(&self.dir, id))?).into_owned();
         // What follows the last line end was cut off by a crash.
@@ -585,6 +646,7 @@ impl History {
         let (mut samples, mut marks, mut switches) = (Vec::new(), Vec::new(), Vec::new());
         let mut levels = Levels::default();
         let mut efforts: Vec<Effort> = Vec::new();
+        let (mut began, mut spans) = (None, Vec::new());
         for (at, text) in lines.filter_map(|line| line.split_once(' ')) {
             let Ok(at) = at.parse() else { continue };
             let fresh = |s: &&Sample| s.at <= at && at - s.at <= HOLD_MS;
@@ -600,7 +662,12 @@ impl History {
             } else if let Some(percent) = text.strip_prefix("@at ") {
                 levels.reach(percent, bpm);
             } else if let Some(effort) = text.strip_prefix("@work ") {
-                efforts.extend(parse_effort(effort));
+                if let (Some(effort), Some(from)) = (parse_effort(effort), began.take()) {
+                    efforts.push(effort);
+                    spans.push((from, at));
+                }
+            } else if text == "@start" {
+                began = Some(at);
             } else if let Some(fall) = text.strip_prefix("@fall ") {
                 if let Some(effort) = efforts.last_mut() {
                     effort.fall = parse_fall(fall);
@@ -640,6 +707,7 @@ impl History {
             levels,
             playing,
             efforts,
+            spans,
         })
     }
 }
@@ -970,8 +1038,10 @@ mod tests {
         let fall = Fall { from: 171, to: 143 };
         play(&mut recorder, 0, 60, 100);
         for event in [
+            Event::Started,
             Event::Worked(effort(Some(168), None)),
             Event::Fell(fall),
+            Event::Started,
             Event::Worked(effort(None, None)),
         ] {
             recorder.workout(&event, START + 60_000).unwrap();
@@ -982,6 +1052,12 @@ mod tests {
         let expected = [effort(Some(168), Some(fall)), effort(None, None)];
         assert_eq!(session.efforts, expected);
         assert_eq!(session.info.stats.max, 100);
+        // Before, both efforts with the rest between them, and after.
+        let file = recorder
+            .history()
+            .fit(session.info.id, 200, Sport::Game)
+            .unwrap();
+        assert!(fitparser::from_bytes(&file).is_ok());
     }
 
     #[test]

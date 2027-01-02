@@ -313,10 +313,19 @@
             <ul id="zones" class="group padded"></ul>
             <div class="actions">
               <button id="picture-open" data-t="picture.open"></button>
+              <button id="fit-open" data-t="fit.open"></button>
               <button id="session-export" data-t="stats.export"></button>
               <button id="session-delete"></button>
             </div>
             <p id="stats-note" class="note" role="status"></p>
+            <div id="fit" class="group" hidden>
+              <label class="item"><span class="label" data-t="fit.sport"></span><select id="fit-sport"></select></label>
+              <div class="item">
+                <span class="label"><small id="fit-note" role="status"></small><small id="fit-sites" hidden><button class="link" data-link="strava">Strava</button> · <button class="link" data-link="garmin">Garmin Connect</button></small></span>
+                <button id="fit-close" data-t="fit.close"></button>
+                <button id="fit-save" class="primary" data-t="fit.save"></button>
+              </div>
+            </div>
             <div id="picture" class="group padded" hidden>
               <div class="segments" role="radiogroup">
                 <label><input type="radio" name="picture" value="wide" checked /><span data-t="picture.wide"></span></label>

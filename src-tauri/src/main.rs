@@ -259,6 +259,7 @@ fn main() {
             app::delete_session,
             app::delete_sessions,
             app::export_session,
+            app::export_fit,
             app::pause_hotkeys,
             app::set_hotkeys,
             app::set_language,

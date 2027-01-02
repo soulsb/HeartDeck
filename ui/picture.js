@@ -130,6 +130,7 @@ function showPicture(on) {
   drawPicture(canvas, shown, pictureShape());
 }
 $("picture-open").addEventListener("click", () => {
+  $("fit").hidden = true;
   showPicture($("picture").hidden);
   $("picture").scrollIntoView({ block: "nearest" });
 });

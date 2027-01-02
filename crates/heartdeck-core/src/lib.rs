@@ -5,6 +5,7 @@ pub mod ble;
 pub mod discord;
 pub mod effects;
 pub mod engine;
+pub mod fit;
 pub mod games;
 pub mod geometry_dash;
 pub mod gsi;

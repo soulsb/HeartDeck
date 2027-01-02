@@ -359,6 +359,15 @@ const TEXT = {
       average: "средний пульс {n}",
       fall_note: "Справа видно, как изменился пульс за минуту отдыха. Сравнивай со своими прошлыми тренировками.",
     },
+    fit: {
+      open: "Для Strava и Garmin",
+      sport: "Что это было",
+      sports: { cardio: "Кардиотренировка", treadmill: "Беговая дорожка", indoor_bike: "Велотренажёр", strength: "Силовая", game: "Игра", other: "Другое" },
+      save: "Сохранить файл",
+      saved: "Файл сохранён. Теперь загрузи его на сайте:",
+      note: "Сохрани файл и загрузи его сам. HeartDeck никуда его не отправляет.",
+      close: "Закрыть",
+    },
     picture: {
       open: "Картинка",
       wide: "Горизонтальная",
@@ -728,6 +737,15 @@ const TEXT = {
       effort: "{t}, in zone {z}: {i}",
       average: "average {n}",
       fall_note: "On the right is how the heart rate changed in a minute of rest. Compare it with your own earlier workouts.",
+    },
+    fit: {
+      open: "For Strava and Garmin",
+      sport: "What was it",
+      sports: { cardio: "Cardio", treadmill: "Treadmill", indoor_bike: "Indoor bike", strength: "Strength", game: "Game", other: "Other" },
+      save: "Save the file",
+      saved: "The file is saved. Now upload it on the site:",
+      note: "Save the file and upload it yourself. HeartDeck sends it nowhere.",
+      close: "Close",
     },
     picture: {
       open: "Picture",

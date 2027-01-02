@@ -151,7 +151,7 @@ function showLegend(box, marks) {
 
 let shown = null;
 function showSession(session) {
-  if (session.id !== shown?.id) $("picture").hidden = true;
+  if (session.id !== shown?.id) $("picture").hidden = $("fit").hidden = true;
   shown = session;
   $("session-games").textContent = session.games.map((g) => `${g.name} · ${duration(g.stats.measured_ms)}`).join(", ");
   showLegend($("legend"), session.marks);
@@ -366,5 +366,28 @@ $("session-export").addEventListener("click", async () => {
     if (await invoke("export_session", { id: stats.chosen, russian: LANG === "ru" })) note(t("stats.exported"));
   } catch (error) {
     failed(error);
+  }
+});
+
+// The file for Strava and Garmin Connect
+
+$("fit-sport").append(...["cardio", "treadmill", "indoor_bike", "strength", "game", "other"].map((s) => new Option(t(`fit.sports.${s}`), s)));
+function fitSaved(saved) {
+  $("fit-note").textContent = t(saved ? "fit.saved" : "fit.note");
+  $("fit-sites").hidden = !saved;
+}
+$("fit-open").addEventListener("click", () => {
+  $("fit").hidden = !$("fit").hidden;
+  $("picture").hidden = true;
+  $("fit-sport").value = shown.efforts?.length ? "cardio" : shown.games.length ? "game" : "other";
+  fitSaved(false);
+  if (!$("fit").hidden) $("fit").scrollIntoView({ block: "nearest" });
+});
+$("fit-close").addEventListener("click", () => ($("fit").hidden = true));
+$("fit-save").addEventListener("click", async () => {
+  try {
+    if (await invoke("export_fit", { id: stats.chosen, sport: $("fit-sport").value })) fitSaved(true);
+  } catch (error) {
+    $("fit-note").textContent = `${t("stats.failed")} ${error}`;
   }
 });

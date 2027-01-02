@@ -137,6 +137,7 @@ pub struct State {
 /// For the history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
+    Started,
     /// An effort is over. Its fall is not known yet.
     Worked(Effort),
     Fell(Fall),
@@ -328,6 +329,7 @@ impl Run {
                 (self.work_ms, self.in_zone_ms, self.beats) = (0, 0, (0, 0));
                 (self.reached, self.out, self.falling) = (false, None, None);
                 self.signal(SignalKind::Work);
+                events.push(Event::Started);
             }
             Phase::Work => {
                 self.end_work(events);
@@ -631,7 +633,8 @@ mod tests {
             fall: None,
         };
         let fall = Fall { from: 175, to: 140 };
-        assert_eq!(gym.events, [Event::Worked(worked), Event::Fell(fall)]);
+        let events = [Event::Started, Event::Worked(worked), Event::Fell(fall)];
+        assert_eq!(gym.events, events);
         assert_eq!(gym.efforts()[0].fall, Some(fall));
         // What comes later belongs to the next effort.
         gym.go(30, 90);

@@ -15,6 +15,7 @@ use heartdeck_core::{
     discord,
     effects::{Director, Effects, Moment, Show},
     engine::Engine,
+    fit::Sport,
     games::{self, Program},
     geometry_dash,
     gsi::{self, ValveGame},
@@ -1127,6 +1128,22 @@ pub fn export_session(
     )
 }
 
+/// Saves a file for Strava, Garmin Connect and others. Gives `false` if the user changed their mind.
+#[tauri::command(async)]
+pub fn export_fit(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: u64,
+    sport: Sport,
+) -> Result<bool, String> {
+    let history = app.recorder().history();
+    let file = history
+        .fit(id, app.max_bpm(), sport)
+        .map_err(|e| e.to_string())?;
+    let name = format!("HeartDeck {}.fit", session::file_time(id));
+    save_as(&handle, &name, "fit", &file)
+}
+
 /// Stops the hotkeys while the user presses a new combination, so that it reaches the page.
 #[tauri::command]
 pub fn pause_hotkeys(handle: AppHandle, on: bool) {
@@ -1202,11 +1219,15 @@ pub enum Link {
     Problem,
     Themes,
     GeometryDash,
+    Strava,
+    Garmin,
 }
 
 #[tauri::command]
 pub fn open_link(link: Link) {
     let page = match link {
+        Link::Strava => return open_with_system("https://www.strava.com/upload/select"),
+        Link::Garmin => return open_with_system("https://connect.garmin.com/modern/import-data"),
         Link::Release => "releases/latest",
         Link::Problem => "issues/new/choose",
         Link::Themes => "blob/main/docs/themes.md",
